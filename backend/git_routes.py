@@ -1638,7 +1638,13 @@ async def list_jobs(
     )
     stmt = select(GitCloneJob).outerjoin(GitRepo, GitRepo.id == GitCloneJob.repo_id)
     if status:
-        stmt = stmt.where(GitCloneJob.status == status)
+        # Aceita um ou vários status (CSV) — ex.: "cloned,processing,completed" para
+        # o card "Baixado" (tudo que terminou o download).
+        statuses = [s.strip() for s in status.split(",") if s.strip()]
+        if len(statuses) == 1:
+            stmt = stmt.where(GitCloneJob.status == statuses[0])
+        elif statuses:
+            stmt = stmt.where(GitCloneJob.status.in_(statuses))
     stmt = stmt.order_by(
         status_rank.asc(),
         GitCloneJob.priority.desc(),

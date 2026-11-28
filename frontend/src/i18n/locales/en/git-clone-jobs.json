@@ -34,6 +34,11 @@
     "download": "Download queue (clone + secrets + pipelines)",
     "processing": "Processing queue (gitleaks → extract → index)"
   },
+  "tabs": {
+    "download": "Download queue",
+    "processing": "Processing queue"
+  },
+  "filterLabel": "Filter",
   "badges": {
     "forced": "Forced"
   },

@@ -34,6 +34,11 @@
     "download": "Fila de Download (clone + secrets + pipelines)",
     "processing": "Fila de Processamento (gitleaks → extração → indexação)"
   },
+  "tabs": {
+    "download": "Fila de Download",
+    "processing": "Fila de Processamento"
+  },
+  "filterLabel": "Filtro",
   "badges": {
     "forced": "Forçado"
   },

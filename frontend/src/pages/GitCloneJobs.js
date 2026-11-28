@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/tooltip';
 import {
   GitBranch, Clock, Loader2, CheckCircle, XCircle, StopCircle,
-  X, RotateCcw, ChevronUp, RefreshCw, AlertTriangle, DownloadCloud, Cpu, PlayCircle,
+  X, RotateCcw, ChevronUp, RefreshCw, AlertTriangle, DownloadCloud, Cpu, PlayCircle, Filter,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { dateLocale } from '@/lib/datetime';
@@ -23,15 +23,30 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 // Estilo dos cards de estatística (mesmo padrão da tela /downloads):
 // borda esquerda colorida, número grande, label em maiúsculo colorido e ícone.
 const STAT_STYLES = {
-  total:      { icon: GitBranch,     text: 'text-blue-500',   border: 'border-l-blue-500' },
-  pending:    { icon: Clock,         text: 'text-yellow-500', border: 'border-l-yellow-500' },
-  cloning:    { icon: Loader2,       text: 'text-blue-500',   border: 'border-l-blue-500', spin: true },
-  cloned:     { icon: DownloadCloud, text: 'text-cyan-500',   border: 'border-l-cyan-500' },
-  processing: { icon: Cpu,           text: 'text-purple-500', border: 'border-l-purple-500', spin: true },
-  completed:  { icon: CheckCircle,   text: 'text-green-500',  border: 'border-l-green-500' },
-  failed:     { icon: XCircle,       text: 'text-red-500',    border: 'border-l-red-500' },
-  cancelled:  { icon: X,             text: 'text-gray-500',   border: 'border-l-gray-500' },
+  total:      { icon: GitBranch,     text: 'text-blue-500',   border: 'border-l-blue-500',   ring: 'ring-blue-500' },
+  pending:    { icon: Clock,         text: 'text-yellow-500', border: 'border-l-yellow-500', ring: 'ring-yellow-500' },
+  cloning:    { icon: Loader2,       text: 'text-blue-500',   border: 'border-l-blue-500',   ring: 'ring-blue-500', spin: true },
+  cloned:     { icon: DownloadCloud, text: 'text-cyan-500',   border: 'border-l-cyan-500',   ring: 'ring-cyan-500' },
+  processing: { icon: Cpu,           text: 'text-purple-500', border: 'border-l-purple-500', ring: 'ring-purple-500', spin: true },
+  completed:  { icon: CheckCircle,   text: 'text-green-500',  border: 'border-l-green-500',  ring: 'ring-green-500' },
+  failed:     { icon: XCircle,       text: 'text-red-500',    border: 'border-l-red-500',    ring: 'ring-red-500' },
+  cancelled:  { icon: X,             text: 'text-gray-500',   border: 'border-l-gray-500',   ring: 'ring-gray-500' },
 };
+
+// Cada card filtra por um conjunto de status. "cloned" (Baixado) agrega tudo que
+// terminou o download (igual ao número do card), por isso lista vários status.
+const FILTER_STATUSES = {
+  pending: ['pending'],
+  cloning: ['cloning'],
+  cloned: ['cloned', 'processing', 'completed'],
+  processing: ['processing'],
+  completed: ['completed'],
+  failed: ['failed'],
+  cancelled: ['cancelled'],
+};
+
+// Ao clicar num card de status inequívoco, já troca para a aba da fila certa.
+const STATUS_TAB = { pending: 'download', cloning: 'download', processing: 'processing' };
 
 const ScanStatusBadge = ({ status }) => {
   const { t } = useTranslation('common');
@@ -59,16 +74,25 @@ export default function GitCloneJobs() {
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [activeFilter, setActiveFilter] = useState(null); // status card selecionado
+  const [activeTab, setActiveTab] = useState('download'); // download | processing
   const isMounted = useRef(true);
 
   const loadJobs = useCallback(async () => {
     try {
-      const res = await axios.get(`${API}/git/jobs?limit=200`);
+      const params = new URLSearchParams();
+      if (activeFilter) {
+        params.set('status', (FILTER_STATUSES[activeFilter] || [activeFilter]).join(','));
+        params.set('limit', '500');
+      } else {
+        params.set('limit', '200');
+      }
+      const res = await axios.get(`${API}/git/jobs?${params.toString()}`);
       if (isMounted.current) setJobs(res.data?.jobs || []);
     } catch (e) {
       console.error(e);
     }
-  }, []);
+  }, [activeFilter]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -116,8 +140,16 @@ export default function GitCloneJobs() {
   const fmtDate = (s) => s ? new Date(s).toLocaleString(dateLocale()) : '';
   const stepLabel = (s) => s ? t(`steps.${s}`, { defaultValue: s }) : '';
 
+  const handleCardClick = (k) => {
+    if (k === 'total') { setActiveFilter(null); return; }
+    const next = activeFilter === k ? null : k;
+    setActiveFilter(next);
+    if (next && STATUS_TAB[next]) setActiveTab(STATUS_TAB[next]);
+  };
+
   const downloadJobs = jobs.filter(j => j.queue === 'download');
   const processingJobs = jobs.filter(j => j.queue === 'processing');
+  const rows = activeTab === 'download' ? downloadJobs : processingJobs;
   const gateOpen = stats ? stats.gate_open !== false : true;
   const inFlight = stats?.downloads_in_flight ?? 0;
   const awaiting = stats?.awaiting_processing ?? 0;
@@ -160,62 +192,20 @@ export default function GitCloneJobs() {
     </div>
   );
 
-  const JobsTable = ({ rows, queue }) => (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t('table.repo')}</TableHead>
-          <TableHead>{t('table.status')}</TableHead>
-          <TableHead>{t('table.step')}</TableHead>
-          <TableHead className="text-right">{t('table.progress')}</TableHead>
-          <TableHead className="text-right">{t('table.leaks')}</TableHead>
-          <TableHead>{t('table.created')}</TableHead>
-          <TableHead className="text-right">{t('table.actions')}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.length === 0 ? (
-          <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
-        ) : rows.map(j => (
-          <TableRow key={j.id} data-testid="git-job-row">
-            <TableCell>
-              <div className="font-medium flex items-center gap-2">
-                {j.repo_full_name}
-                {j.force && (
-                  <Badge variant="outline" className="gap-1 bg-purple-500/20 text-purple-500 border-purple-500/50">
-                    <PlayCircle className="w-3 h-3" />{t('badges.forced')}
-                  </Badge>
-                )}
-              </div>
-              {j.error_message && (
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="inline-flex items-center gap-1 text-xs text-red-500 cursor-help">
-                        <AlertTriangle className="w-3 h-3" />{String(j.error_message).slice(0, 40)}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-md">{j.error_message}</TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )}
-            </TableCell>
-            <TableCell><ScanStatusBadge status={j.status} /></TableCell>
-            <TableCell>{stepLabel(j.current_step) && <Badge variant="outline">{stepLabel(j.current_step)}</Badge>}</TableCell>
-            <TableCell className="text-right font-mono text-sm">
-              {j.total_files ? `${j.processed_files}/${j.total_files}` : (j.processed_files || 0)}
-            </TableCell>
-            <TableCell className="text-right">
-              {j.leaks_found > 0
-                ? <span className="inline-flex items-center gap-1 text-red-500"><AlertTriangle className="w-3 h-3" />{j.leaks_found}</span>
-                : <span className="text-muted-foreground">0</span>}
-            </TableCell>
-            <TableCell className="text-sm text-muted-foreground">{fmtDate(j.created_at)}</TableCell>
-            <TableCell className="text-right">{renderActions(j, queue)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+  const TabButton = ({ id, icon: Icon, label, count }) => (
+    <button
+      onClick={() => setActiveTab(id)}
+      className={cn(
+        'pb-3 text-sm font-medium transition-colors relative flex items-center gap-2',
+        activeTab === id ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+      )}
+      data-testid={`git-tab-${id}`}
+    >
+      <Icon className="w-4 h-4" />
+      {label}
+      <span className="text-xs bg-muted px-1.5 py-0.5 rounded">{count}</span>
+      {activeTab === id && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
+    </button>
   );
 
   return (
@@ -243,8 +233,20 @@ export default function GitCloneJobs() {
             const cfg = STAT_STYLES[k];
             const Icon = cfg.icon;
             const count = stats[k] ?? 0;
+            const isActive = k === 'total' ? activeFilter === null : activeFilter === k;
             return (
-              <Card key={k} className={cn('border-l-4 border border-transparent', cfg.border)}>
+              <Card
+                key={k}
+                onClick={() => handleCardClick(k)}
+                data-testid={`git-filter-${k}`}
+                className={cn(
+                  'cursor-pointer transition-all hover:shadow-md border-l-4',
+                  cfg.border,
+                  isActive
+                    ? `ring-2 ${cfg.ring} border`
+                    : 'border border-transparent hover:border-muted-foreground/30',
+                )}
+              >
                 <CardContent className="pt-4 pb-3">
                   <div className="flex items-center justify-between">
                     <div>
@@ -281,29 +283,91 @@ export default function GitCloneJobs() {
         </Card>
       )}
 
-      {/* FILA 1 — Download (clone + secrets + pipelines) */}
-      <Card>
-        <CardHeader className="flex flex-row items-center gap-2">
-          <DownloadCloud className="w-5 h-5 text-cyan-500" />
-          <CardTitle className="text-lg">{t('queues.download')}</CardTitle>
-          <Badge variant="outline" className="ml-1">{downloadJobs.length}</Badge>
-        </CardHeader>
-        <CardContent><JobsTable rows={downloadJobs} queue="download" /></CardContent>
-      </Card>
+      {/* Filtro ativo */}
+      {activeFilter && (
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className="flex items-center gap-1">
+            <Filter className="w-3 h-3" />
+            {t('filterLabel')}: {t(`stats.${activeFilter}`)}
+            <button onClick={() => setActiveFilter(null)} className="ml-1 hover:text-destructive">
+              <X className="w-3 h-3" />
+            </button>
+          </Badge>
+        </div>
+      )}
 
-      {/* FILA 2 — Processamento (gitleaks → extração → indexação) */}
-      <Card>
-        <CardHeader className="flex flex-row items-center gap-2">
-          <Cpu className="w-5 h-5 text-purple-500" />
-          <CardTitle className="text-lg">{t('queues.processing')}</CardTitle>
-          <Badge variant="outline" className="ml-1">{processingJobs.length}</Badge>
+      {/* Abas por fila */}
+      <div className="border-b border-border">
+        <div className="flex items-center gap-8">
+          <TabButton id="download" icon={DownloadCloud} label={t('tabs.download')} count={downloadJobs.length} />
+          <TabButton id="processing" icon={Cpu} label={t('tabs.processing')} count={processingJobs.length} />
           {stats && gateOpen && awaiting > 0 && (
             <Button variant="ghost" size="sm" className="ml-auto text-purple-500" onClick={processNow}>
               <PlayCircle className="w-4 h-4 mr-2" />{t('actions.processNow')}
             </Button>
           )}
-        </CardHeader>
-        <CardContent><JobsTable rows={processingJobs} queue="processing" /></CardContent>
+        </div>
+      </div>
+
+      {/* Tabela da aba ativa */}
+      <Card>
+        <CardContent className="pt-6">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('table.repo')}</TableHead>
+                <TableHead>{t('table.status')}</TableHead>
+                <TableHead>{t('table.step')}</TableHead>
+                <TableHead className="text-right">{t('table.progress')}</TableHead>
+                <TableHead className="text-right">{t('table.leaks')}</TableHead>
+                <TableHead>{t('table.created')}</TableHead>
+                <TableHead className="text-right">{t('table.actions')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
+              ) : rows.map(j => (
+                <TableRow key={j.id} data-testid="git-job-row">
+                  <TableCell>
+                    <div className="font-medium flex items-center gap-2">
+                      {j.repo_full_name}
+                      {j.force && (
+                        <Badge variant="outline" className="gap-1 bg-purple-500/20 text-purple-500 border-purple-500/50">
+                          <PlayCircle className="w-3 h-3" />{t('badges.forced')}
+                        </Badge>
+                      )}
+                    </div>
+                    {j.error_message && (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="inline-flex items-center gap-1 text-xs text-red-500 cursor-help">
+                              <AlertTriangle className="w-3 h-3" />{String(j.error_message).slice(0, 40)}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-md">{j.error_message}</TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    )}
+                  </TableCell>
+                  <TableCell><ScanStatusBadge status={j.status} /></TableCell>
+                  <TableCell>{stepLabel(j.current_step) && <Badge variant="outline">{stepLabel(j.current_step)}</Badge>}</TableCell>
+                  <TableCell className="text-right font-mono text-sm">
+                    {j.total_files ? `${j.processed_files}/${j.total_files}` : (j.processed_files || 0)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {j.leaks_found > 0
+                      ? <span className="inline-flex items-center gap-1 text-red-500"><AlertTriangle className="w-3 h-3" />{j.leaks_found}</span>
+                      : <span className="text-muted-foreground">0</span>}
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{fmtDate(j.created_at)}</TableCell>
+                  <TableCell className="text-right">{renderActions(j, activeTab)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
       </Card>
     </div>
   );
