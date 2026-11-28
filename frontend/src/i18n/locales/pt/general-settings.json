@@ -155,6 +155,8 @@
     "shallowThresholdHelp": "Repos maiores que isto são clonados rasos (--depth 1); menores são clonados completos. 0 = sempre completo. O download nunca é pulado.",
     "simultaneousClonesLabel": "Clones Git simultâneos",
     "simultaneousClonesHelp": "Quantos jobs de clone de repositório rodam em paralelo.",
+    "packThreadsLabel": "Threads do git por clone (index-pack)",
+    "packThreadsHelp": "Limita as threads de CPU que o git usa para resolver deltas durante o clone (etapa CPU-bound). Por padrão o git usaria ~1 thread por núcleo. 0 = sem limite (todos os núcleos).",
     "indexMaxSizeLabel": "Tamanho máx. de arquivo para indexação (MB)",
     "indexMaxSizeHelp": "Arquivos maiores que isto não têm texto extraído/indexado para busca de conteúdo.",
     "jobTimeoutLabel": "Timeout do job de clone (min)",

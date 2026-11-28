@@ -876,6 +876,15 @@ class GitCloneWorker:
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/bin/true",
                "GIT_SSL_NO_VERIFY": "true"}
 
+        # Limita as threads que o git usa na resolução de deltas do clone (index-pack),
+        # que é a etapa CPU-bound do clone. Por padrão o git usaria ~1 thread por núcleo.
+        # Aplicado via GIT_CONFIG_* (herdado pelo subprocesso index-pack). 0 = sem limite.
+        pack_threads = await self._get_setting_int_zero(db, "git_clone_pack_threads", 2)
+        if pack_threads > 0:
+            env["GIT_CONFIG_COUNT"] = "1"
+            env["GIT_CONFIG_KEY_0"] = "pack.threads"
+            env["GIT_CONFIG_VALUE_0"] = str(pack_threads)
+
         # Proxy (opcional) por job: git usa curl, que respeita estas variáveis
         # (socks5 via ALL_PROXY). None = sem proxy.
         if proxy_url:

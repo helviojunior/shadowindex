@@ -1046,6 +1046,7 @@ DEFAULT_SETTINGS = {
     'max_simultaneous_git_clones': ('2', 'Número máximo de clones Git simultâneos (fila de rede — roda em paralelo ao pós-processamento)'),
     'max_simultaneous_git_postprocess': ('2', 'Número máximo de pós-processamentos Git simultâneos (gitleaks → extração → indexação; CPU/disco)'),
     'git_autoprocess_gate': ('true', 'Download-primeiro: pausa a fila de Processamento (gitleaks → extração → indexação) enquanto houver downloads pendentes/em andamento; só processa após 100% baixado. O operador pode forçar com "Processar agora". Desligado = processa assim que cada repo termina o clone'),
+    'git_clone_pack_threads': ('2', 'Nº de threads que o git usa na resolução de deltas do clone (index-pack). Limita o uso de CPU por clone; por padrão o git usaria 1 thread por núcleo. 0 = sem limite (usa todos os núcleos)'),
     'git_clone_depth': ('1', 'Profundidade do git clone (--depth) usada SOMENTE no modo raso (repo grande ou fallback de timeout)'),
     'git_clone_large_repo_mb': ('100', 'Tamanho (MB) a partir do qual o repositório é clonado raso (--depth 1); abaixo disso o clone é completo. 0 = sempre completo. O download nunca é pulado'),
     'git_clone_auth_default': ('anonymous', 'Modo de autenticação padrão para clone: anonymous ou authenticated'),

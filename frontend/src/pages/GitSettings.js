@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Save, Settings, HardDrive, RefreshCw, FileSearch, GitBranch, History, Boxes, Eye, EyeOff, DownloadCloud, ListChecks } from 'lucide-react';
+import { Save, Settings, HardDrive, RefreshCw, FileSearch, GitBranch, History, Boxes, Eye, EyeOff, DownloadCloud, ListChecks, Cpu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,6 +16,7 @@ const API = process.env.REACT_APP_BACKEND_URL + '/api';
 const GIT_KEYS = [
   'git_clone_large_repo_mb',
   'max_simultaneous_git_clones',
+  'git_clone_pack_threads',
   'git_index_max_size_mb',
   'git_clone_job_timeout_min',
   'git_clone_stall_min',
@@ -29,6 +30,7 @@ const GIT_KEYS = [
 const DEFAULTS = {
   git_clone_large_repo_mb: '100',
   max_simultaneous_git_clones: '2',
+  git_clone_pack_threads: '2',
   git_index_max_size_mb: '2',
   git_clone_job_timeout_min: '120',
   git_clone_stall_min: '10',
@@ -148,6 +150,20 @@ const GitSettings = () => {
                 data-testid="git-max-clones-input"
               />
               <p className="text-xs text-muted-foreground">{t('git.simultaneousClonesHelp')}</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="git_clone_pack_threads" className="flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-muted-foreground" />
+                {t('git.packThreadsLabel')}
+              </Label>
+              <Input
+                id="git_clone_pack_threads" type="number" min="0" max="64"
+                value={settings.git_clone_pack_threads}
+                onChange={(e) => handleChange('git_clone_pack_threads', e.target.value)}
+                data-testid="git-pack-threads-input"
+              />
+              <p className="text-xs text-muted-foreground">{t('git.packThreadsHelp')}</p>
             </div>
 
             <div className="space-y-2">
