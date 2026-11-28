@@ -45,8 +45,20 @@ const FILTER_STATUSES = {
   cancelled: ['cancelled'],
 };
 
-// Ao clicar num card de status inequívoco, já troca para a aba da fila certa.
-const STATUS_TAB = { pending: 'download', cloning: 'download', processing: 'processing' };
+// Status que compõem cada fila (carregados do backend por aba).
+//  - Download: aguardando clone (pending) + clonando (cloning).
+//  - Processamento: clonados aguardando o gate (cloned) + processando (processing).
+const QUEUE_STATUSES = {
+  download: ['pending', 'cloning'],
+  processing: ['cloned', 'processing'],
+};
+
+// Ao clicar num card de status, já troca para a aba da fila correspondente.
+const STATUS_TAB = {
+  pending: 'download', cloning: 'download',
+  cloned: 'processing', processing: 'processing', completed: 'processing',
+  failed: 'download', cancelled: 'download',
+};
 
 const ScanStatusBadge = ({ status }) => {
   const { t } = useTranslation('common');
@@ -80,19 +92,21 @@ export default function GitCloneJobs() {
 
   const loadJobs = useCallback(async () => {
     try {
+      // Com filtro ativo, carrega o conjunto de status do card; senão, carrega os
+      // status da ABA atual (assim a Fila de Processamento mostra os 'cloned' que
+      // aguardam o gate, mesmo que fiquem fora das primeiras linhas por prioridade).
+      const statuses = activeFilter
+        ? (FILTER_STATUSES[activeFilter] || [activeFilter])
+        : (QUEUE_STATUSES[activeTab] || []);
       const params = new URLSearchParams();
-      if (activeFilter) {
-        params.set('status', (FILTER_STATUSES[activeFilter] || [activeFilter]).join(','));
-        params.set('limit', '500');
-      } else {
-        params.set('limit', '200');
-      }
+      params.set('status', statuses.join(','));
+      params.set('limit', '500');
       const res = await axios.get(`${API}/git/jobs?${params.toString()}`);
       if (isMounted.current) setJobs(res.data?.jobs || []);
     } catch (e) {
       console.error(e);
     }
-  }, [activeFilter]);
+  }, [activeFilter, activeTab]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -153,6 +167,14 @@ export default function GitCloneJobs() {
   const gateOpen = stats ? stats.gate_open !== false : true;
   const inFlight = stats?.downloads_in_flight ?? 0;
   const awaiting = stats?.awaiting_processing ?? 0;
+  // Contadores das abas: sem filtro, usam os TOTAIS reais do backend (stats), não
+  // o tamanho da página carregada. Com filtro, refletem o subconjunto carregado.
+  const downloadCount = activeFilter
+    ? downloadJobs.length
+    : (stats ? (stats.pending ?? 0) + (stats.cloning ?? 0) : 0);
+  const processingCount = activeFilter
+    ? processingJobs.length
+    : (stats ? awaiting + (stats.processing ?? 0) : 0);
 
   const reRunnable = (j) => j.repo_guid && ['completed', 'failed', 'cancelled', 'cloned'].includes(j.status);
 
@@ -299,8 +321,8 @@ export default function GitCloneJobs() {
       {/* Abas por fila */}
       <div className="border-b border-border">
         <div className="flex items-center gap-8">
-          <TabButton id="download" icon={DownloadCloud} label={t('tabs.download')} count={downloadJobs.length} />
-          <TabButton id="processing" icon={Cpu} label={t('tabs.processing')} count={processingJobs.length} />
+          <TabButton id="download" icon={DownloadCloud} label={t('tabs.download')} count={downloadCount} />
+          <TabButton id="processing" icon={Cpu} label={t('tabs.processing')} count={processingCount} />
           {stats && gateOpen && awaiting > 0 && (
             <Button variant="ghost" size="sm" className="ml-auto text-purple-500" onClick={processNow}>
               <PlayCircle className="w-4 h-4 mr-2" />{t('actions.processNow')}
