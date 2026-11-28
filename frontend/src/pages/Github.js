@@ -16,7 +16,7 @@ import {
 import {
   Library, Search, Star, AlertTriangle, FileText,
   Loader2, Clock, CheckCircle, XCircle, RefreshCw, ExternalLink,
-  GitBranch, GitCommit, DownloadCloud, MinusCircle, KeyRound, Workflow,
+  GitBranch, GitCommit, DownloadCloud, MinusCircle, KeyRound, Workflow, Cpu,
 } from 'lucide-react';
 import OriginLogo from '@/components/OriginLogo';
 import { cn } from '@/lib/utils';
@@ -30,6 +30,23 @@ const STATUS_META = {
   failed: { icon: XCircle, className: 'bg-red-500/20 text-red-500 border-red-500/50' },
   not_cloned: { icon: MinusCircle, className: 'bg-muted/40 text-muted-foreground border-border' },
 };
+
+// Cor de cada estado das 4 flags (pending|running|done|failed|skipped).
+const FLAG_STATE_CLASS = {
+  pending: 'text-muted-foreground border-border bg-muted/30',
+  running: 'text-blue-500 border-blue-500/50 bg-blue-500/20',
+  done: 'text-green-500 border-green-500/50 bg-green-500/20',
+  failed: 'text-red-500 border-red-500/50 bg-red-500/20',
+  skipped: 'text-muted-foreground border-border bg-muted/20 opacity-60',
+};
+
+// As 4 dimensões (flags) de cada repositório e o ícone de cada uma.
+const FLAG_DIMS = [
+  { key: 'downloaded', field: 'downloaded_state', icon: DownloadCloud },
+  { key: 'processed', field: 'processed_state', icon: Cpu },
+  { key: 'secrets', field: 'secrets_state', icon: KeyRound },
+  { key: 'pipelines', field: 'pipelines_state', icon: Workflow },
+];
 
 // Cards de estatística no mesmo padrão das outras telas (borda colorida à esquerda).
 const STAT_STYLES = {
@@ -56,6 +73,7 @@ export default function Github() {
   const [contentBackend, setContentBackend] = useState('');
   const [searchingContent, setSearchingContent] = useState(false);
   const [retryBusy, setRetryBusy] = useState(null); // guid em retry, ou 'all'
+  const [flagBusy, setFlagBusy] = useState(null); // `${guid}:${dim}` em reexecução
 
   const loadRepos = useCallback(async () => {
     setLoading(true);
@@ -138,6 +156,52 @@ export default function Github() {
         <Icon className={cn('w-3 h-3', meta.spin && 'animate-spin')} />
         {t(`cloneStatus.${status}`, { defaultValue: status })}
       </Badge>
+    );
+  };
+
+  // "Executar novamente" por dimensão (uma das 4 flags), individual por repo.
+  const runFlag = async (guid, dim) => {
+    const key = `${guid}:${dim}`;
+    setFlagBusy(key);
+    try {
+      if (dim === 'downloaded') {
+        await axios.post(`${API}/git/repos/${guid}/retry`);
+      } else if (dim === 'processed') {
+        await axios.post(`${API}/git/repos/${guid}/reindex`);
+      } else {
+        await axios.post(`${API}/git/repos/${guid}/collect`, { task: dim });
+      }
+      toast.success(t('toast.reRunQueued'));
+      await Promise.all([loadRepos(), loadStats()]);
+    } catch (e) {
+      console.error(e);
+      toast.error(e?.response?.data?.detail || t('toast.reRunError'));
+    } finally {
+      setFlagBusy(null);
+    }
+  };
+
+  // Badge clicável de uma flag: mostra o estado por cor e reexecuta a dimensão.
+  const FlagBadge = ({ repo, dim }) => {
+    const state = repo[dim.field] || 'pending';
+    const busy = flagBusy === `${repo.guid}:${dim.key}`;
+    const running = busy || state === 'running';
+    const Icon = running ? Loader2 : dim.icon;
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={(e) => { e.stopPropagation(); runFlag(repo.guid, dim.key); }}
+        title={`${t(`flags.${dim.key}`)}: ${t(`flagState.${state}`, { defaultValue: state })} — ${t('table.reRun')}`}
+        className={cn(
+          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] transition-colors hover:brightness-110',
+          FLAG_STATE_CLASS[state] || FLAG_STATE_CLASS.pending,
+        )}
+        data-testid={`git-flag-${dim.key}`}
+      >
+        <Icon className={cn('w-3 h-3', running && 'animate-spin')} />
+        <span className="hidden xl:inline">{t(`flags.${dim.key}`)}</span>
+      </button>
     );
   };
 
@@ -263,13 +327,14 @@ export default function Github() {
                 <TableHead className="text-right">{t('table.secrets')}</TableHead>
                 <TableHead className="text-right">{t('table.pipelines')}</TableHead>
                 <TableHead className="text-right">{t('table.leaks')}</TableHead>
+                <TableHead>{t('table.states')}</TableHead>
                 <TableHead>{t('table.status')}</TableHead>
                 <TableHead className="w-10"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {repos.length === 0 ? (
-                <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
+                <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
               ) : repos.map(r => (
                 <TableRow key={r.guid} className="cursor-pointer" data-testid="git-repo-row"
                           onClick={() => navigate(`/git/${r.guid}`)}>
@@ -314,6 +379,11 @@ export default function Github() {
                     {r.leaks_count > 0
                       ? <span className="inline-flex items-center gap-1 text-red-500"><AlertTriangle className="w-3 h-3" />{r.leaks_count}</span>
                       : <span className="text-muted-foreground">0</span>}
+                  </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <div className="flex flex-wrap gap-1">
+                      {FLAG_DIMS.map(dim => <FlagBadge key={dim.key} repo={r} dim={dim} />)}
+                    </div>
                   </TableCell>
                   <TableCell><StatusBadge status={r.clone_status} /></TableCell>
                   <TableCell onClick={(e) => e.stopPropagation()}>

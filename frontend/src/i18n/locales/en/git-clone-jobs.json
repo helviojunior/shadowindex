@@ -27,23 +27,39 @@
     "gitleaks": "GitLeaks",
     "ocr": "Extracting",
     "index": "Indexing",
+    "queued": "Queued",
     "done": "Done"
+  },
+  "queues": {
+    "download": "Download queue (clone + secrets + pipelines)",
+    "processing": "Processing queue (gitleaks → extract → index)"
+  },
+  "badges": {
+    "forced": "Forced"
+  },
+  "gate": {
+    "title": "Processing on hold — downloads first",
+    "description": "{{inFlight}} download(s) still in progress. {{awaiting}} repository(ies) cloned and waiting. Processing starts automatically once all downloads finish, or force it now."
   },
   "actions": {
     "cancel": "Cancel",
     "retry": "Retry",
+    "reRun": "Run again",
     "prioritize": "Prioritize",
     "cancelAll": "Cancel pending",
     "retryFailed": "Retry failed",
+    "processNow": "Process now",
     "refresh": "Refresh"
   },
   "toast": {
     "loadError": "Failed to load jobs",
     "cancelled": "Job cancelled",
     "retried": "Job re-queued",
+    "reRunDone": "Re-run queued",
     "prioritized": "Priority raised",
     "cancelAllDone": "Pending jobs cancelled",
     "retryFailedDone": "Failed jobs re-queued",
+    "processNowDone": "Processing released",
     "actionError": "Action failed"
   }
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Save, Settings, HardDrive, RefreshCw, FileSearch, GitBranch, History, Boxes, Eye, EyeOff, DownloadCloud } from 'lucide-react';
+import { Save, Settings, HardDrive, RefreshCw, FileSearch, GitBranch, History, Boxes, Eye, EyeOff, DownloadCloud, ListChecks } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,7 @@ const GIT_KEYS = [
   'git_index_max_size_mb',
   'git_clone_job_timeout_min',
   'git_clone_stall_min',
+  'git_autoprocess_gate',
   'git_index_history',
   'git_history_max_commits',
   'git_history_max_versions_per_file',
@@ -31,6 +32,7 @@ const DEFAULTS = {
   git_index_max_size_mb: '2',
   git_clone_job_timeout_min: '120',
   git_clone_stall_min: '10',
+  git_autoprocess_gate: 'true',
   git_index_history: 'true',
   git_history_max_commits: '5000',
   git_history_max_versions_per_file: '100',
@@ -189,6 +191,36 @@ const GitSettings = () => {
               />
               <p className="text-xs text-muted-foreground">{t('git.stallHelp')}</p>
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Filas (download x processamento) */}
+      <Card data-testid="git-queues-settings-card">
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <ListChecks className="w-5 h-5 text-cyan-500" />
+            <CardTitle>{t('gitPage.queues.title')}</CardTitle>
+          </div>
+          <CardDescription>{t('gitPage.queues.description')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-center justify-between rounded-lg border p-4">
+            <div className="space-y-0.5">
+              <Label htmlFor="git_autoprocess_gate" className="flex items-center gap-2">
+                {settings.git_autoprocess_gate === 'true'
+                  ? <Eye className="w-4 h-4 text-cyan-500" />
+                  : <EyeOff className="w-4 h-4 text-muted-foreground" />}
+                {t('gitPage.queues.gateLabel')}
+              </Label>
+              <p className="text-xs text-muted-foreground">{t('gitPage.queues.gateHelp')}</p>
+            </div>
+            <Switch
+              id="git_autoprocess_gate"
+              checked={settings.git_autoprocess_gate === 'true'}
+              onCheckedChange={(checked) => handleChange('git_autoprocess_gate', checked ? 'true' : 'false')}
+              data-testid="git-autoprocess-gate-toggle"
+            />
           </div>
         </CardContent>
       </Card>

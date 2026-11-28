@@ -893,6 +893,20 @@ class GitRepo(Base):
     scan_status = Column(String, default="pending")  # pending, running, completed, failed, skipped
     ocr_status = Column(String, default="pending")
     index_status = Column(String, default="pending")
+    # ----------------------------------------------------------------------
+    # Flags de estado por DIMENSÃO (fonte primária da UI das duas filas).
+    # Cada uma: pending | running | done | failed | skipped. O worker as atualiza
+    # junto dos campos legados acima (clone_status/scan/ocr/index), nos mesmos
+    # pontos, para que cada etapa seja observável e reexecutável individualmente.
+    #   downloaded_state -> clone (fila de Download)
+    #   processed_state  -> gitleaks + extração + indexação (fila de Processamento)
+    #   secrets_state    -> coleta de CI secrets (manual)
+    #   pipelines_state  -> coleta de logs de pipeline (manual)
+    # ----------------------------------------------------------------------
+    downloaded_state = Column(String, default="pending", index=True)
+    processed_state = Column(String, default="pending", index=True)
+    secrets_state = Column(String, default="pending")
+    pipelines_state = Column(String, default="pending")
     leaks_count = Column(Integer, default=0)
     files_count = Column(Integer, default=0)
     history_indexed = Column(Boolean, default=False)  # True = histórico de commits indexado (clone completo)
@@ -982,6 +996,10 @@ class GitCloneJob(Base):
     instance_id = Column(Integer, nullable=True)   # Git Instance de origem (p/ secrets/pipelines)
     depth = Column(Integer, nullable=True)  # git clone --depth
     status = Column(String, default="pending")  # pending, running, completed, failed, cancelled
+    # force=True faz um job de pós-processamento IGNORAR o gate "download-primeiro"
+    # e rodar imediatamente (usado por "Processar agora" e por "Executar novamente"
+    # de processamento por repositório).
+    force = Column(Boolean, default=False)
     priority = Column(Integer, default=0)
     current_step = Column(String, nullable=True)  # clone, gitleaks, ocr, index
     # Controle de estado durável (não depende de memória nem de shutdown gracioso):
@@ -1027,6 +1045,7 @@ DEFAULT_SETTINGS = {
     # Módulo GIT
     'max_simultaneous_git_clones': ('2', 'Número máximo de clones Git simultâneos (fila de rede — roda em paralelo ao pós-processamento)'),
     'max_simultaneous_git_postprocess': ('2', 'Número máximo de pós-processamentos Git simultâneos (gitleaks → extração → indexação; CPU/disco)'),
+    'git_autoprocess_gate': ('true', 'Download-primeiro: pausa a fila de Processamento (gitleaks → extração → indexação) enquanto houver downloads pendentes/em andamento; só processa após 100% baixado. O operador pode forçar com "Processar agora". Desligado = processa assim que cada repo termina o clone'),
     'git_clone_depth': ('1', 'Profundidade do git clone (--depth) usada SOMENTE no modo raso (repo grande ou fallback de timeout)'),
     'git_clone_large_repo_mb': ('100', 'Tamanho (MB) a partir do qual o repositório é clonado raso (--depth 1); abaixo disso o clone é completo. 0 = sempre completo. O download nunca é pulado'),
     'git_clone_auth_default': ('anonymous', 'Modo de autenticação padrão para clone: anonymous ou authenticated'),
@@ -1244,7 +1263,34 @@ async def apply_pending_migrations():
                 ('secrets_count', 'INTEGER'), ('pipeline_files_count', 'INTEGER'),
                 ('pipelines_count', 'INTEGER'),
                 ('ci_secrets_note', 'TEXT'), ('ci_pipelines_note', 'TEXT'),
+                # Flags de estado por dimensão (duas filas)
+                ("downloaded_state", "VARCHAR DEFAULT 'pending'"),
+                ("processed_state", "VARCHAR DEFAULT 'pending'"),
+                ("secrets_state", "VARCHAR DEFAULT 'pending'"),
+                ("pipelines_state", "VARCHAR DEFAULT 'pending'"),
             ])
+            # Backfill das flags a partir do estado legado (idempotente): só mexe
+            # em linhas que ainda estão no default 'pending'.
+            await conn.execute(text(
+                "UPDATE git_repos SET downloaded_state = 'done' "
+                "WHERE downloaded_state = 'pending' AND clone_status = 'cloned'"
+            ))
+            await conn.execute(text(
+                "UPDATE git_repos SET downloaded_state = 'failed' "
+                "WHERE downloaded_state = 'pending' AND clone_status = 'failed'"
+            ))
+            await conn.execute(text(
+                "UPDATE git_repos SET processed_state = 'done' "
+                "WHERE processed_state = 'pending' AND index_status = 'completed'"
+            ))
+            await conn.execute(text(
+                "UPDATE git_repos SET secrets_state = 'done' "
+                "WHERE secrets_state = 'pending' AND COALESCE(secrets_count, 0) > 0"
+            ))
+            await conn.execute(text(
+                "UPDATE git_repos SET pipelines_state = 'done' "
+                "WHERE pipelines_state = 'pending' AND COALESCE(pipelines_count, 0) > 0"
+            ))
             await _pg_add_cols('git_clone_jobs', [
                 ('proxy_id', 'INTEGER'),
                 ("clone_mode", "VARCHAR DEFAULT 'clone'"),
@@ -1254,6 +1300,7 @@ async def apply_pending_migrations():
                 ('instance_id', 'INTEGER'),
                 ('heartbeat_at', 'TIMESTAMPTZ'),
                 ('attempts', 'INTEGER DEFAULT 0'),
+                ('force', 'BOOLEAN DEFAULT FALSE'),
             ])
             await _pg_add_cols('git_repo_files', [
                 ("source", "VARCHAR DEFAULT 'repo'"),

@@ -172,6 +172,12 @@
   "gitPage": {
     "title": "Git — Settings",
     "subtitle": "Clone, history indexing and Git Dump (exposed .git) for the Git module.",
+    "queues": {
+      "title": "Queues (download / processing)",
+      "description": "Split pipeline: a download queue (clone + secrets + pipelines) and a processing queue (gitleaks → extract → index).",
+      "gateLabel": "Downloads first (hold processing)",
+      "gateHelp": "When on, the processing queue stays paused while any download is pending/running; it starts automatically once all downloads finish (or when you click \"Process now\"). When off, each repository is processed as soon as its clone finishes."
+    },
     "history": {
       "title": "Commit history",
       "description": "Index every version of every file across the whole history (all branches), not just HEAD. Requires a full clone.",

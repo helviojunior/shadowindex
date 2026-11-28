@@ -36,9 +36,24 @@
     "commits": "Commits",
     "viewLeaks": "View Leaks",
     "retry": "Retry",
+    "reRun": "Run again",
     "retryFailed": "Retry failed",
     "secrets": "Secrets",
+    "pipelines": "Pipelines",
+    "states": "States"
+  },
+  "flags": {
+    "downloaded": "Download",
+    "processed": "Processed",
+    "secrets": "Secrets",
     "pipelines": "Pipelines"
+  },
+  "flagState": {
+    "pending": "Pending",
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+    "skipped": "Skipped"
   },
   "cloneStatus": {
     "pending": "Pending",
@@ -75,7 +90,9 @@
     "loadTreeError": "Failed to load commit tree",
     "retryQueued": "Clone re-queued",
     "retryFailedQueued": "{{count}} failed repository(ies) re-queued",
-    "retryError": "Failed to re-queue the clone"
+    "retryError": "Failed to re-queue the clone",
+    "reRunQueued": "Re-run queued",
+    "reRunError": "Failed to queue the re-run"
   },
   "tabs": {
     "objects": "Objects",

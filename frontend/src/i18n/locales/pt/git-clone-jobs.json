@@ -27,23 +27,39 @@
     "gitleaks": "GitLeaks",
     "ocr": "Extraindo",
     "index": "Indexando",
+    "queued": "Na fila",
     "done": "Concluído"
+  },
+  "queues": {
+    "download": "Fila de Download (clone + secrets + pipelines)",
+    "processing": "Fila de Processamento (gitleaks → extração → indexação)"
+  },
+  "badges": {
+    "forced": "Forçado"
+  },
+  "gate": {
+    "title": "Processamento represado — downloads primeiro",
+    "description": "{{inFlight}} download(s) ainda em andamento. {{awaiting}} repositório(s) clonado(s) aguardando. O processamento inicia automaticamente quando todos os downloads terminarem, ou force agora."
   },
   "actions": {
     "cancel": "Cancelar",
     "retry": "Repetir",
+    "reRun": "Executar novamente",
     "prioritize": "Priorizar",
     "cancelAll": "Cancelar pendentes",
     "retryFailed": "Repetir falhas",
+    "processNow": "Processar agora",
     "refresh": "Atualizar"
   },
   "toast": {
     "loadError": "Falha ao carregar jobs",
     "cancelled": "Job cancelado",
     "retried": "Job re-enfileirado",
+    "reRunDone": "Reexecução enfileirada",
     "prioritized": "Prioridade aumentada",
     "cancelAllDone": "Jobs pendentes cancelados",
     "retryFailedDone": "Jobs com falha re-enfileirados",
+    "processNowDone": "Processamento liberado",
     "actionError": "Falha na ação"
   }
 }

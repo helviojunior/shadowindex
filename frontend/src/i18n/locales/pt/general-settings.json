@@ -172,6 +172,12 @@
   "gitPage": {
     "title": "Git — Configurações",
     "subtitle": "Clone, indexação de histórico e Git Dump (.git exposto) do módulo Git.",
+    "queues": {
+      "title": "Filas (download / processamento)",
+      "description": "Pipeline dividido: uma fila de download (clone + secrets + pipelines) e uma fila de processamento (gitleaks → extração → indexação).",
+      "gateLabel": "Download primeiro (represar processamento)",
+      "gateHelp": "Quando ligado, a fila de processamento fica pausada enquanto houver qualquer download pendente/em andamento; ela inicia automaticamente quando todos os downloads terminarem (ou ao clicar em \"Processar agora\"). Quando desligado, cada repositório é processado assim que termina o clone."
+    },
     "history": {
       "title": "Histórico de commits",
       "description": "Indexação de todas as versões de cada arquivo ao longo do histórico (todas as branches), não só o HEAD. Requer clone completo.",

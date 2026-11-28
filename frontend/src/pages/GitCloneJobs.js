@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/tooltip';
 import {
   GitBranch, Clock, Loader2, CheckCircle, XCircle, StopCircle,
-  X, RotateCcw, ChevronUp, RefreshCw, AlertTriangle, DownloadCloud, Cpu,
+  X, RotateCcw, ChevronUp, RefreshCw, AlertTriangle, DownloadCloud, Cpu, PlayCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { dateLocale } from '@/lib/datetime';
@@ -107,9 +107,109 @@ export default function GitCloneJobs() {
   const prioritize = (id) => act(() => axios.post(`${API}/git/jobs/${id}/prioritize`), t('toast.prioritized'));
   const cancelAll = () => act(() => axios.post(`${API}/git/jobs/cancel-all`), t('toast.cancelAllDone'));
   const retryFailed = () => act(() => axios.post(`${API}/git/jobs/retry-failed`), t('toast.retryFailedDone'));
+  const processNow = () => act(() => axios.post(`${API}/git/processing/start-now`), t('toast.processNowDone'));
+  // "Executar novamente" por repositório, por fila.
+  const reRunDownload = (guid) => act(() => axios.post(`${API}/git/repos/${guid}/retry`), t('toast.reRunDone'));
+  const reRunProcessing = (guid) => act(() => axios.post(`${API}/git/repos/${guid}/reindex`), t('toast.reRunDone'));
 
   const fmtDate = (s) => s ? new Date(s).toLocaleString(dateLocale()) : '';
   const stepLabel = (s) => s ? t(`steps.${s}`, { defaultValue: s }) : '';
+
+  const downloadJobs = jobs.filter(j => j.queue === 'download');
+  const processingJobs = jobs.filter(j => j.queue === 'processing');
+  const gateOpen = stats ? stats.gate_open !== false : true;
+  const inFlight = stats?.downloads_in_flight ?? 0;
+  const awaiting = stats?.awaiting_processing ?? 0;
+
+  const reRunnable = (j) => j.repo_guid && ['completed', 'failed', 'cancelled', 'cloned'].includes(j.status);
+
+  const renderActions = (j, queue) => (
+    <div className="flex justify-end gap-1">
+      {['pending', 'cloning', 'cloned', 'processing'].includes(j.status) && (
+        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => cancelJob(j.id)} title={t('actions.cancel')}>
+          <X className="w-4 h-4" />
+        </Button>
+      )}
+      {(j.status === 'pending' || j.status === 'cloned') && (
+        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => prioritize(j.id)} title={t('actions.prioritize')}>
+          <ChevronUp className="w-4 h-4" />
+        </Button>
+      )}
+      {reRunnable(j) ? (
+        <Button
+          variant="ghost" size="icon" className="h-7 w-7"
+          onClick={() => (queue === 'processing' ? reRunProcessing(j.repo_guid) : reRunDownload(j.repo_guid))}
+          title={t('actions.reRun')}
+        >
+          <RotateCcw className="w-4 h-4" />
+        </Button>
+      ) : (
+        (j.status === 'failed' || j.status === 'cancelled') && (
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => retryJob(j.id)} title={t('actions.retry')}>
+            <RotateCcw className="w-4 h-4" />
+          </Button>
+        )
+      )}
+    </div>
+  );
+
+  const JobsTable = ({ rows, queue }) => (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t('table.repo')}</TableHead>
+          <TableHead>{t('table.status')}</TableHead>
+          <TableHead>{t('table.step')}</TableHead>
+          <TableHead className="text-right">{t('table.progress')}</TableHead>
+          <TableHead className="text-right">{t('table.leaks')}</TableHead>
+          <TableHead>{t('table.created')}</TableHead>
+          <TableHead className="text-right">{t('table.actions')}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.length === 0 ? (
+          <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
+        ) : rows.map(j => (
+          <TableRow key={j.id} data-testid="git-job-row">
+            <TableCell>
+              <div className="font-medium flex items-center gap-2">
+                {j.repo_full_name}
+                {j.force && (
+                  <Badge variant="outline" className="gap-1 bg-purple-500/20 text-purple-500 border-purple-500/50">
+                    <PlayCircle className="w-3 h-3" />{t('badges.forced')}
+                  </Badge>
+                )}
+              </div>
+              {j.error_message && (
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex items-center gap-1 text-xs text-red-500 cursor-help">
+                        <AlertTriangle className="w-3 h-3" />{String(j.error_message).slice(0, 40)}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-md">{j.error_message}</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
+            </TableCell>
+            <TableCell><ScanStatusBadge status={j.status} /></TableCell>
+            <TableCell>{stepLabel(j.current_step) && <Badge variant="outline">{stepLabel(j.current_step)}</Badge>}</TableCell>
+            <TableCell className="text-right font-mono text-sm">
+              {j.total_files ? `${j.processed_files}/${j.total_files}` : (j.processed_files || 0)}
+            </TableCell>
+            <TableCell className="text-right">
+              {j.leaks_found > 0
+                ? <span className="inline-flex items-center gap-1 text-red-500"><AlertTriangle className="w-3 h-3" />{j.leaks_found}</span>
+                : <span className="text-muted-foreground">0</span>}
+            </TableCell>
+            <TableCell className="text-sm text-muted-foreground">{fmtDate(j.created_at)}</TableCell>
+            <TableCell className="text-right">{renderActions(j, queue)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
 
   return (
     <div className="space-y-6">
@@ -153,76 +253,50 @@ export default function GitCloneJobs() {
         </div>
       )}
 
+      {/* Gate "download-primeiro": banner quando o processamento está represado */}
+      {stats && !gateOpen && (
+        <Card className="border-l-4 border-l-amber-500 border border-transparent bg-amber-500/5">
+          <CardContent className="py-4 flex items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <Clock className="w-5 h-5 text-amber-500 mt-0.5" />
+              <div>
+                <p className="font-medium text-amber-600 dark:text-amber-400">{t('gate.title')}</p>
+                <p className="text-sm text-muted-foreground">
+                  {t('gate.description', { inFlight, awaiting })}
+                </p>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" className="shrink-0 border-amber-500/50 text-amber-600 dark:text-amber-400"
+              onClick={processNow} disabled={awaiting === 0}>
+              <PlayCircle className="w-4 h-4 mr-2" />{t('actions.processNow')}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* FILA 1 — Download (clone + secrets + pipelines) */}
       <Card>
-        <CardHeader><CardTitle className="text-lg">{t('title')}</CardTitle></CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('table.repo')}</TableHead>
-                <TableHead>{t('table.status')}</TableHead>
-                <TableHead>{t('table.step')}</TableHead>
-                <TableHead className="text-right">{t('table.progress')}</TableHead>
-                <TableHead className="text-right">{t('table.leaks')}</TableHead>
-                <TableHead>{t('table.created')}</TableHead>
-                <TableHead className="text-right">{t('table.actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {jobs.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
-              ) : jobs.map(j => (
-                <TableRow key={j.id} data-testid="git-job-row">
-                  <TableCell>
-                    <div className="font-medium">{j.repo_full_name}</div>
-                    {j.error_message && (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="inline-flex items-center gap-1 text-xs text-red-500 cursor-help">
-                              <AlertTriangle className="w-3 h-3" />{String(j.error_message).slice(0, 40)}
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-md">{j.error_message}</TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    )}
-                  </TableCell>
-                  <TableCell><ScanStatusBadge status={j.status} /></TableCell>
-                  <TableCell>{stepLabel(j.current_step) && <Badge variant="outline">{stepLabel(j.current_step)}</Badge>}</TableCell>
-                  <TableCell className="text-right font-mono text-sm">
-                    {j.total_files ? `${j.processed_files}/${j.total_files}` : (j.processed_files || 0)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {j.leaks_found > 0
-                      ? <span className="inline-flex items-center gap-1 text-red-500"><AlertTriangle className="w-3 h-3" />{j.leaks_found}</span>
-                      : <span className="text-muted-foreground">0</span>}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{fmtDate(j.created_at)}</TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      {['pending', 'cloning', 'cloned', 'processing'].includes(j.status) && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => cancelJob(j.id)} title={t('actions.cancel')}>
-                          <X className="w-4 h-4" />
-                        </Button>
-                      )}
-                      {(j.status === 'pending' || j.status === 'cloned') && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => prioritize(j.id)} title={t('actions.prioritize')}>
-                          <ChevronUp className="w-4 h-4" />
-                        </Button>
-                      )}
-                      {(j.status === 'failed' || j.status === 'cancelled') && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => retryJob(j.id)} title={t('actions.retry')}>
-                          <RotateCcw className="w-4 h-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
+        <CardHeader className="flex flex-row items-center gap-2">
+          <DownloadCloud className="w-5 h-5 text-cyan-500" />
+          <CardTitle className="text-lg">{t('queues.download')}</CardTitle>
+          <Badge variant="outline" className="ml-1">{downloadJobs.length}</Badge>
+        </CardHeader>
+        <CardContent><JobsTable rows={downloadJobs} queue="download" /></CardContent>
+      </Card>
+
+      {/* FILA 2 — Processamento (gitleaks → extração → indexação) */}
+      <Card>
+        <CardHeader className="flex flex-row items-center gap-2">
+          <Cpu className="w-5 h-5 text-purple-500" />
+          <CardTitle className="text-lg">{t('queues.processing')}</CardTitle>
+          <Badge variant="outline" className="ml-1">{processingJobs.length}</Badge>
+          {stats && gateOpen && awaiting > 0 && (
+            <Button variant="ghost" size="sm" className="ml-auto text-purple-500" onClick={processNow}>
+              <PlayCircle className="w-4 h-4 mr-2" />{t('actions.processNow')}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent><JobsTable rows={processingJobs} queue="processing" /></CardContent>
       </Card>
     </div>
   );

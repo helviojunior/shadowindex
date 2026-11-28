@@ -456,6 +456,18 @@ class GitCloneWorker:
         except Exception:  # noqa: BLE001
             return default
 
+    async def _get_setting_bool(self, db, key: str, default: bool) -> bool:
+        from database import AppSettings
+        try:
+            val = (await db.execute(
+                select(AppSettings.value).where(AppSettings.key == key)
+            )).scalar()
+            if val in (None, ""):
+                return default
+            return str(val).strip().lower() in ("1", "true", "yes", "on", "sim")
+        except Exception:  # noqa: BLE001
+            return default
+
     async def _get_clone_concurrency(self, db) -> int:
         return await self._get_setting_int(db, "max_simultaneous_git_clones", 2)
 
@@ -512,8 +524,23 @@ class GitCloneWorker:
                 GitCloneJob.created_at.asc(),
             )
         else:
-            # pós-processa na ordem em que ficaram prontos (mais antigo primeiro)
+            # GATE "download-primeiro": enquanto houver QUALQUER download em voo
+            # (pending/cloning em qualquer task_type) e o gate estiver ligado, só
+            # processa jobs marcados com force=True ("Processar agora" / "Executar
+            # novamente"). Ao zerar a fila de download, todos os 'cloned' fluem.
+            gate = await self._get_setting_bool(db, "git_autoprocess_gate", True)
+            if gate:
+                downloads_in_flight = (await db.execute(
+                    select(func.count(GitCloneJob.id)).where(
+                        GitCloneJob.status.in_(["pending", "cloning"])
+                    )
+                )).scalar() or 0
+                if downloads_in_flight > 0:
+                    stmt = stmt.where(GitCloneJob.force.is_(True))
+            # pós-processa na ordem em que ficaram prontos (mais antigo primeiro),
+            # priorizando os forçados.
             stmt = stmt.order_by(
+                GitCloneJob.force.desc(),
                 GitCloneJob.priority.desc(),
                 GitCloneJob.created_at.asc(),
             )
@@ -569,6 +596,8 @@ class GitCloneWorker:
                     # watchdog reconciliar corretamente (cloning->pending), já que este
                     # job roda no loop de clone (não no de pós-processamento).
                     job.current_step = task_type
+                    state_attr = "secrets_state" if task_type == "secrets" else "pipelines_state"
+                    setattr(repo, state_attr, "running")
                     await db.commit()
                     try:
                         if task_type == "secrets":
@@ -580,6 +609,7 @@ class GitCloneWorker:
                         job.processed_files = n or 0
                         job.total_files = n or 0
                         job.completed_at = datetime.now(timezone.utc)
+                        setattr(repo, state_attr, "done")
                         await db.commit()
                         logger.info(f"[git {task_type}] job {job_id} concluído ({repo.full_name}): {n} item(ns)")
                     except Exception as e:  # noqa: BLE001
@@ -587,6 +617,7 @@ class GitCloneWorker:
                         job.status = "failed"
                         job.error_message = str(e)[:1000]
                         job.completed_at = datetime.now(timezone.utc)
+                        setattr(repo, state_attr, "failed")
                         await db.commit()
                     return
 
@@ -597,6 +628,7 @@ class GitCloneWorker:
                     job.current_step = "clone"
                     job.completed_at = datetime.now(timezone.utc)
                     repo.clone_status = "failed"
+                    repo.downloaded_state = "failed"
                     repo.clone_error = (err or "")[:1000]
                     await db.commit()
                     return
@@ -608,6 +640,7 @@ class GitCloneWorker:
                 job.status = "cloned"
                 job.current_step = "queued"
                 repo.clone_status = "cloned"
+                repo.downloaded_state = "done"
                 repo.cloned_at = datetime.now(timezone.utc)
                 await db.commit()
                 logger.info(f"[git clone] job {job_id} clonado -> pos-processamento ({repo.full_name})")
@@ -620,9 +653,19 @@ class GitCloneWorker:
                         select(GitCloneJob).where(GitCloneJob.id == job_id)
                     )).scalar_one_or_none()
                     if job and job.status == "cloning":
+                        from database import GitRepo
                         job.status = "failed"
                         job.error_message = str(e)[:1000]
                         job.completed_at = datetime.now(timezone.utc)
+                        # Marca a flag da dimensão certa conforme o tipo de tarefa.
+                        tt = getattr(job, "task_type", "clone") or "clone"
+                        state_col = {"secrets": "secrets_state",
+                                     "pipelines": "pipelines_state"}.get(tt, "downloaded_state")
+                        if job.repo_id:
+                            await db2.execute(
+                                update(GitRepo).where(GitRepo.id == job.repo_id)
+                                .values(**{state_col: "failed"})
+                            )
                         await db2.commit()
             except Exception:  # noqa: BLE001
                 pass
@@ -662,6 +705,7 @@ class GitCloneWorker:
                 job.heartbeat_at = datetime.now(timezone.utc)
                 job.attempts = (job.attempts or 0) + 1
                 job.current_step = "gitleaks"
+                repo.processed_state = "running"
 
                 # Histórico disponível? (indexação habilitada + clone completo com .git)
                 history_enabled = await self._git_index_history_enabled(db)
@@ -711,6 +755,12 @@ class GitCloneWorker:
                 job.status = "completed"
                 job.current_step = "done"
                 job.completed_at = datetime.now(timezone.utc)
+                # Flag de processamento: 'done' só quando gitleaks E indexação deram
+                # certo; caso contrário 'failed' (a etapa é gitleaks → extração → index).
+                repo.processed_state = (
+                    "done" if (repo.scan_status != "failed" and repo.index_status == "completed")
+                    else "failed"
+                )
                 await db.commit()
                 logger.info(f"[git post] job {job_id} concluido ({repo.full_name})")
 
@@ -722,9 +772,15 @@ class GitCloneWorker:
                         select(GitCloneJob).where(GitCloneJob.id == job_id)
                     )).scalar_one_or_none()
                     if job and job.status == "processing":
+                        from database import GitRepo
                         job.status = "failed"
                         job.error_message = str(e)[:1000]
                         job.completed_at = datetime.now(timezone.utc)
+                        if job.repo_id:
+                            await db2.execute(
+                                update(GitRepo).where(GitRepo.id == job.repo_id)
+                                .values(processed_state="failed")
+                            )
                         await db2.commit()
             except Exception:  # noqa: BLE001
                 pass
@@ -768,6 +824,7 @@ class GitCloneWorker:
         from database import Credential
 
         repo.clone_status = "cloning"
+        repo.downloaded_state = "running"
         await db.commit()
 
         # Limpar diretório anterior, se houver

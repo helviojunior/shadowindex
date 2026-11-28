@@ -19,7 +19,7 @@ from sqlalchemy.orm import aliased
 from database import (
     get_db, get_db_readonly, AsyncSessionLocal,
     Credential, GitRepo, GitRepoFile, GitCloneJob, GitleaksFinding,
-    GitProjectSecret, GitInstance,
+    GitProjectSecret, GitInstance, AppSettings,
 )
 from github_api import AsyncGithubSearcher, GithubSearchError, resolve_proxy_url
 
@@ -88,6 +88,18 @@ class CloneEnqueueUrlRequest(CloneUrlRequest):
 # --------------------------------------------------------------------------
 # Helpers
 # --------------------------------------------------------------------------
+async def _get_setting_bool(db, key: str, default: bool) -> bool:
+    try:
+        val = (await db.execute(
+            select(AppSettings.value).where(AppSettings.key == key)
+        )).scalar()
+        if val in (None, ""):
+            return default
+        return str(val).strip().lower() in ("1", "true", "yes", "on", "sim")
+    except Exception:  # noqa: BLE001
+        return default
+
+
 async def _get_token(db, credential_id: int) -> str:
     cred = (await db.execute(
         select(Credential).where(Credential.id == credential_id)
@@ -121,6 +133,11 @@ def _repo_dict(r: GitRepo) -> Dict[str, Any]:
         "scan_status": r.scan_status,
         "ocr_status": r.ocr_status,
         "index_status": r.index_status,
+        # Flags de estado por dimensão (pending|running|done|failed|skipped)
+        "downloaded_state": getattr(r, "downloaded_state", None) or "pending",
+        "processed_state": getattr(r, "processed_state", None) or "pending",
+        "secrets_state": getattr(r, "secrets_state", None) or "pending",
+        "pipelines_state": getattr(r, "pipelines_state", None) or "pending",
         "leaks_count": r.leaks_count,
         "files_count": r.files_count,
         "history_indexed": bool(getattr(r, "history_indexed", False)),
@@ -134,13 +151,39 @@ def _repo_dict(r: GitRepo) -> Dict[str, Any]:
     }
 
 
-def _job_dict(j: GitCloneJob, repo_full_name: Optional[str] = None) -> Dict[str, Any]:
+def _job_queue(j: GitCloneJob) -> str:
+    """Classifica o job numa das duas filas para a UI.
+    - 'download': clone em voo (pending/cloning) ou tarefa de CI (secrets/pipelines).
+    - 'processing': pós-processamento (cloned/processing).
+    - terminais (completed/failed/cancelled): pela etapa/task — gitleaks/ocr/index e
+      o handoff 'queued'/'done' pertencem ao processamento; o resto ao download.
+    """
+    task_type = getattr(j, "task_type", "clone") or "clone"
+    if task_type in ("secrets", "pipelines"):
+        return "download"
+    if j.status in ("pending", "cloning"):
+        return "download"
+    if j.status in ("cloned", "processing"):
+        return "processing"
+    # Terminais: usa a etapa para decidir a qual fila o job pertenceu.
+    step = (j.current_step or "").lower()
+    if step in ("gitleaks", "ocr", "index", "done", "queued"):
+        return "processing"
+    return "download"
+
+
+def _job_dict(j: GitCloneJob, repo_full_name: Optional[str] = None,
+              repo_guid: Optional[str] = None) -> Dict[str, Any]:
     return {
         "id": j.id,
         "repo_id": j.repo_id,
+        "repo_guid": repo_guid,
         "repo_full_name": repo_full_name or j.repo_full_name,
         "repo_url": j.repo_url,
         "clone_auth": j.clone_auth,
+        "task_type": getattr(j, "task_type", "clone") or "clone",
+        "queue": _job_queue(j),
+        "force": bool(getattr(j, "force", False)),
         "status": j.status,
         "priority": j.priority,
         "current_step": j.current_step,
@@ -1192,10 +1235,15 @@ async def reindex_repo(guid: str, db=Depends(get_db)):
         status=status,
         priority=priority,
         current_step="queued" if has_full_clone else None,
+        # "Executar novamente" do processamento: fura o gate "download-primeiro"
+        # para rodar imediatamente, mesmo com downloads pendentes.
+        force=True,
     )
     db.add(job)
+    repo.processed_state = "pending"
     if not has_full_clone:
         repo.clone_status = "pending"
+        repo.downloaded_state = "pending"
     await db.commit()
     await db.refresh(job)
     return {"job_id": job.id, "mode": "postprocess" if has_full_clone else "reclone",
@@ -1333,6 +1381,12 @@ async def collect_repo_ci(guid: str, req: _CollectRequest, db=Depends(get_db)):
         priority=priority,
     )
     db.add(job)
+    # Feedback imediato na UI: a flag da dimensão vai para 'pending' (na fila);
+    # o worker a move para 'running' ao iniciar e 'done'/'failed' ao concluir.
+    if task == "secrets":
+        repo.secrets_state = "pending"
+    else:
+        repo.pipelines_state = "pending"
     await db.commit()
     await db.refresh(job)
     return {"queued": True, "job_id": job.id, "task": task, "offset": offset}
@@ -1449,6 +1503,8 @@ async def _enqueue_repo_retry(db, repo, priority: int):
     )
     db.add(job)
     repo.clone_status = "pending"
+    repo.downloaded_state = "pending"
+    repo.processed_state = "pending"
     return job
 
 
@@ -1482,6 +1538,24 @@ async def retry_failed_repos(db=Depends(get_db)):
 
 
 # --------------------------------------------------------------------------
+# Processamento (fila 2): gate "download-primeiro" + força manual
+# --------------------------------------------------------------------------
+@router.post("/processing/start-now")
+async def processing_start_now(db=Depends(get_db)):
+    """"Processar agora": libera imediatamente TODOS os repositórios já clonados
+    que aguardam pós-processamento, furando o gate "download-primeiro" (marca
+    force=True nos jobs 'cloned'). Downloads concluídos depois voltam a ser
+    represados pelo gate (force volta ao default False)."""
+    res = await db.execute(
+        update(GitCloneJob)
+        .where(GitCloneJob.status == "cloned", GitCloneJob.force.is_(False))
+        .values(force=True)
+    )
+    await db.commit()
+    return {"success": True, "released": res.rowcount or 0}
+
+
+# --------------------------------------------------------------------------
 # Clone jobs
 # --------------------------------------------------------------------------
 @router.get("/jobs")
@@ -1512,7 +1586,15 @@ async def list_jobs(
         GitCloneJob.created_at.asc(),
     ).limit(limit).offset(offset)
     jobs = (await db.execute(stmt)).scalars().all()
-    return {"jobs": [_job_dict(j) for j in jobs]}
+    # Mapa repo_id -> guid para habilitar "Executar novamente" por repositório na UI.
+    repo_ids = [j.repo_id for j in jobs if j.repo_id]
+    guid_map = {}
+    if repo_ids:
+        rows = (await db.execute(
+            select(GitRepo.id, GitRepo.guid).where(GitRepo.id.in_(set(repo_ids)))
+        )).all()
+        guid_map = {rid: guid for rid, guid in rows}
+    return {"jobs": [_job_dict(j, repo_guid=guid_map.get(j.repo_id)) for j in jobs]}
 
 
 @router.get("/jobs/stats")
@@ -1524,6 +1606,17 @@ async def jobs_stats(db=Depends(get_db_readonly)):
         )).scalar() or 0
         stats[st] = c
     stats["total"] = sum(stats.values())
+
+    # Gate "download-primeiro": downloads em voo = qualquer job pending/cloning
+    # (clone, secrets ou pipelines). O processamento só flui sozinho quando zera.
+    downloads_in_flight = stats["pending"] + stats["cloning"]
+    gate_enabled = await _get_setting_bool(db, "git_autoprocess_gate", True)
+    stats["downloads_in_flight"] = downloads_in_flight
+    stats["gate_enabled"] = gate_enabled
+    stats["gate_open"] = (not gate_enabled) or downloads_in_flight == 0
+    # Quantos repos clonados aguardam processamento (bloqueados pelo gate).
+    stats["awaiting_processing"] = stats["cloned"]
+
     # "cloned" = TODOS os repositórios clonados com sucesso, independente de já
     # terem sido processados (inclui os que estão em pós-processamento e os
     # concluídos). O card CLONADO mostra o acumulado da fase de clone.

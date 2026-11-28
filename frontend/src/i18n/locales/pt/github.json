@@ -36,9 +36,24 @@
     "commits": "Commits",
     "viewLeaks": "Ver Leaks",
     "retry": "Tentar novamente",
+    "reRun": "Executar novamente",
     "retryFailed": "Refazer falhados",
     "secrets": "Secrets",
+    "pipelines": "Pipelines",
+    "states": "Estados"
+  },
+  "flags": {
+    "downloaded": "Download",
+    "processed": "Processado",
+    "secrets": "Secrets",
     "pipelines": "Pipelines"
+  },
+  "flagState": {
+    "pending": "Pendente",
+    "running": "Em execução",
+    "done": "Concluído",
+    "failed": "Falhou",
+    "skipped": "Ignorado"
   },
   "cloneStatus": {
     "pending": "Pendente",
@@ -75,7 +90,9 @@
     "loadTreeError": "Erro ao carregar a árvore do commit",
     "retryQueued": "Clone reenfileirado",
     "retryFailedQueued": "{{count}} repositório(s) com falha reenfileirado(s)",
-    "retryError": "Falha ao reenfileirar o clone"
+    "retryError": "Falha ao reenfileirar o clone",
+    "reRunQueued": "Reexecução enfileirada",
+    "reRunError": "Falha ao enfileirar a reexecução"
   },
   "tabs": {
     "objects": "Objetos",
