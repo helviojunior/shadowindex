@@ -1555,6 +1555,67 @@ async def processing_start_now(db=Depends(get_db)):
     return {"success": True, "released": res.rowcount or 0}
 
 
+@router.post("/jobs/{job_id}/force")
+async def force_process_job(job_id: int, db=Depends(get_db)):
+    """Força o processamento de UM repositório específico já clonado, furando o gate
+    "download-primeiro" só para ele (marca force=True no job 'cloned'). Ao contrário
+    de reindex, NÃO re-clona nem recria o job: apenas libera o que já aguarda."""
+    job = (await db.execute(select(GitCloneJob).where(GitCloneJob.id == job_id))).scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job não encontrado")
+    if job.status != "cloned":
+        return {"success": True, "forced": False,
+                "reason": "o job não está aguardando processamento (status != 'cloned')"}
+    job.force = True
+    await db.commit()
+    return {"success": True, "forced": True}
+
+
+@router.post("/repos/{guid}/process-now")
+async def process_repo_now(guid: str, db=Depends(get_db)):
+    """Força o processamento de UM repositório pela sua guid: libera o job 'cloned'
+    que aguarda (force=True). Se não houver job aguardando mas o clone existe em
+    disco, enfileira o pós-processamento já forçado."""
+    repo = (await db.execute(select(GitRepo).where(GitRepo.guid == guid))).scalar_one_or_none()
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repositório não encontrado")
+    # 1) Já existe um job clonado aguardando? Basta liberá-lo.
+    waiting = (await db.execute(
+        select(GitCloneJob).where(GitCloneJob.repo_id == repo.id, GitCloneJob.status == "cloned")
+        .order_by(GitCloneJob.created_at.desc()).limit(1)
+    )).scalar_one_or_none()
+    if waiting:
+        waiting.force = True
+        await db.commit()
+        return {"success": True, "forced": True, "job_id": waiting.id, "mode": "released"}
+    # 2) Sem job aguardando: se o clone completo está em disco, enfileira o pós forçado.
+    from git_clone_worker import GITCLONES_BASE
+    clone_dir = os.path.join(GITCLONES_BASE, repo.guid)
+    has_full_clone = os.path.isdir(os.path.join(clone_dir, ".git")) and not os.path.exists(
+        os.path.join(clone_dir, ".git", "shallow")
+    )
+    if not has_full_clone:
+        return {"success": True, "forced": False,
+                "reason": "nenhum clone em disco para processar — use 'Executar novamente' (download)"}
+    priority = await _next_queue_priority(db)
+    await db.execute(
+        update(GitCloneJob)
+        .where(GitCloneJob.repo_id == repo.id, GitCloneJob.status.in_(["pending", "cloned"]))
+        .values(status="cancelled")
+    )
+    job = GitCloneJob(
+        repo_id=repo.id,
+        repo_url=repo.clone_url or f"https://github.com/{repo.full_name}.git",
+        repo_full_name=repo.full_name, clone_auth="anonymous",
+        status="cloned", priority=priority, current_step="queued", force=True,
+    )
+    db.add(job)
+    repo.processed_state = "pending"
+    await db.commit()
+    await db.refresh(job)
+    return {"success": True, "forced": True, "job_id": job.id, "mode": "enqueued"}
+
+
 # --------------------------------------------------------------------------
 # Clone jobs
 # --------------------------------------------------------------------------

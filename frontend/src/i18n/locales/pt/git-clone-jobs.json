@@ -49,6 +49,7 @@
     "cancelAll": "Cancelar pendentes",
     "retryFailed": "Repetir falhas",
     "processNow": "Processar agora",
+    "forceOne": "Processar este agora",
     "refresh": "Atualizar"
   },
   "toast": {
@@ -60,6 +61,7 @@
     "cancelAllDone": "Jobs pendentes cancelados",
     "retryFailedDone": "Jobs com falha re-enfileirados",
     "processNowDone": "Processamento liberado",
+    "forcedOne": "Repositório liberado para processamento",
     "actionError": "Falha na ação"
   }
 }

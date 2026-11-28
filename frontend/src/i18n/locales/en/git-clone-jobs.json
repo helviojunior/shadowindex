@@ -49,6 +49,7 @@
     "cancelAll": "Cancel pending",
     "retryFailed": "Retry failed",
     "processNow": "Process now",
+    "forceOne": "Process this one now",
     "refresh": "Refresh"
   },
   "toast": {
@@ -60,6 +61,7 @@
     "cancelAllDone": "Pending jobs cancelled",
     "retryFailedDone": "Failed jobs re-queued",
     "processNowDone": "Processing released",
+    "forcedOne": "Repository released for processing",
     "actionError": "Action failed"
   }
 }

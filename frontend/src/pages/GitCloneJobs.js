@@ -108,6 +108,7 @@ export default function GitCloneJobs() {
   const cancelAll = () => act(() => axios.post(`${API}/git/jobs/cancel-all`), t('toast.cancelAllDone'));
   const retryFailed = () => act(() => axios.post(`${API}/git/jobs/retry-failed`), t('toast.retryFailedDone'));
   const processNow = () => act(() => axios.post(`${API}/git/processing/start-now`), t('toast.processNowDone'));
+  const forceJob = (id) => act(() => axios.post(`${API}/git/jobs/${id}/force`), t('toast.forcedOne'));
   // "Executar novamente" por repositório, por fila.
   const reRunDownload = (guid) => act(() => axios.post(`${API}/git/repos/${guid}/retry`), t('toast.reRunDone'));
   const reRunProcessing = (guid) => act(() => axios.post(`${API}/git/repos/${guid}/reindex`), t('toast.reRunDone'));
@@ -125,6 +126,12 @@ export default function GitCloneJobs() {
 
   const renderActions = (j, queue) => (
     <div className="flex justify-end gap-1">
+      {/* Força individual: só para quem está represado pelo gate (cloned + não forçado) */}
+      {queue === 'processing' && j.status === 'cloned' && !j.force && (
+        <Button variant="ghost" size="icon" className="h-7 w-7 text-purple-500" onClick={() => forceJob(j.id)} title={t('actions.forceOne')}>
+          <PlayCircle className="w-4 h-4" />
+        </Button>
+      )}
       {['pending', 'cloning', 'cloned', 'processing'].includes(j.status) && (
         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => cancelJob(j.id)} title={t('actions.cancel')}>
           <X className="w-4 h-4" />
