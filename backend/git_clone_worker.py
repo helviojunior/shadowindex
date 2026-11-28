@@ -827,10 +827,11 @@ class GitCloneWorker:
         repo.downloaded_state = "running"
         await db.commit()
 
-        # Limpar diretório anterior, se houver
+        # Limpar diretório anterior, se houver. rmtree de um clone grande é SÍNCRONO
+        # e bloquearia o event loop (travando TODO o backend), então roda numa thread.
         if os.path.isdir(clone_dir):
-            shutil.rmtree(clone_dir, ignore_errors=True)
-        os.makedirs(os.path.dirname(clone_dir), exist_ok=True)
+            await asyncio.to_thread(shutil.rmtree, clone_dir, ignore_errors=True)
+        await asyncio.to_thread(os.makedirs, os.path.dirname(clone_dir), exist_ok=True)
 
         # Proxy (string) resolvido uma vez — usado no git e no dump.
         proxy_url = None
@@ -910,7 +911,7 @@ class GitCloneWorker:
                 f"[git {full_name}] clone completo excedeu o timeout; refazendo raso (depth={shallow_depth}) — sem histórico"
             )
             if os.path.isdir(clone_dir):
-                shutil.rmtree(clone_dir, ignore_errors=True)
+                await asyncio.to_thread(shutil.rmtree, clone_dir, ignore_errors=True)
             ok, err, _ = await self._run_clone(
                 url, clone_dir, env, shallow_depth, base_url,
             )
@@ -1061,10 +1062,10 @@ class GitCloneWorker:
             await db.commit()
             try:
                 if os.path.isdir(pdir):
-                    shutil.rmtree(pdir, ignore_errors=True)
+                    await asyncio.to_thread(shutil.rmtree, pdir, ignore_errors=True)
             except Exception:  # noqa: BLE001
                 pass
-        os.makedirs(pdir, exist_ok=True)
+        await asyncio.to_thread(os.makedirs, pdir, exist_ok=True)
         max_text_bytes = await self._get_index_max_bytes(db)
         ctx = self._new_idx_ctx()
         def _seg(s, fallback):
