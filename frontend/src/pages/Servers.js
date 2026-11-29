@@ -1086,6 +1086,7 @@ const Servers = () => {
                 <p className="text-muted-foreground">{t('delete.async')}</p>
                 <p>{t('delete.typeToConfirm')} <code className="px-1 py-0.5 rounded bg-muted font-mono text-foreground">{deleteTarget?.name}</code></p>
                 <Input autoFocus value={deleteConfirm}
+                  className="text-foreground placeholder:text-muted-foreground"
                   onChange={(e) => setDeleteConfirm(e.target.value)}
                   placeholder={deleteTarget?.name}
                   onKeyDown={(e) => { if (e.key === 'Enter' && deleteConfirm.trim() === deleteTarget?.name) confirmDeleteServer(); }} />

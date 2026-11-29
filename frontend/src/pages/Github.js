@@ -535,6 +535,7 @@ export default function Github() {
                 <p className="text-muted-foreground">{t('delete.async')}</p>
                 <p>{t('delete.typeToConfirm')} <code className="px-1 py-0.5 rounded bg-muted font-mono text-foreground">{deleteTarget?.full_name}</code></p>
                 <Input autoFocus value={deleteConfirm}
+                  className="text-foreground placeholder:text-muted-foreground"
                   onChange={(e) => setDeleteConfirm(e.target.value)}
                   placeholder={deleteTarget?.full_name}
                   onKeyDown={(e) => { if (e.key === 'Enter' && deleteConfirm.trim() === deleteTarget?.full_name) confirmDelete(); }} />
