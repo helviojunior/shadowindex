@@ -16,12 +16,21 @@ import {
 import {
   Library, Search, Star, AlertTriangle, FileText,
   Loader2, Clock, CheckCircle, XCircle, RefreshCw, ExternalLink,
-  GitBranch, GitCommit, DownloadCloud, MinusCircle, KeyRound, Workflow, Cpu,
+  GitBranch, GitCommit, DownloadCloud, MinusCircle, KeyRound, Workflow, Cpu, HardDrive,
 } from 'lucide-react';
 import OriginLogo from '@/components/OriginLogo';
 import { cn } from '@/lib/utils';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+// Tamanho legível a partir de bytes (ex.: 1.2 MB). null/0 -> '—'.
+const formatBytes = (n) => {
+  if (n == null || n === 0) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = n, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
+};
 
 const STATUS_META = {
   pending: { icon: Clock, className: 'bg-yellow-500/20 text-yellow-500 border-yellow-500/50' },
@@ -324,6 +333,7 @@ export default function Github() {
                 <TableHead className="text-right">{t('table.commits')}</TableHead>
                 <TableHead className="text-right">{t('table.stars')}</TableHead>
                 <TableHead className="text-right">{t('table.files')}</TableHead>
+                <TableHead className="text-right">{t('table.size')}</TableHead>
                 <TableHead className="text-right">{t('table.secrets')}</TableHead>
                 <TableHead className="text-right">{t('table.pipelines')}</TableHead>
                 <TableHead className="text-right">{t('table.leaks')}</TableHead>
@@ -334,7 +344,7 @@ export default function Github() {
             </TableHeader>
             <TableBody>
               {repos.length === 0 ? (
-                <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
+                <TableRow><TableCell colSpan={13} className="text-center text-muted-foreground py-8">{t('table.empty')}</TableCell></TableRow>
               ) : repos.map(r => (
                 <TableRow key={r.guid} className="cursor-pointer" data-testid="git-repo-row"
                           onClick={() => navigate(`/git/${r.guid}`)}>
@@ -364,6 +374,11 @@ export default function Github() {
                   </TableCell>
                   <TableCell className="text-right">
                     <span className="inline-flex items-center gap-1"><FileText className="w-3 h-3" />{r.files_count ?? 0}</span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {r.clone_size_bytes
+                      ? <span className="inline-flex items-center gap-1 text-muted-foreground"><HardDrive className="w-3 h-3" />{formatBytes(r.clone_size_bytes)}</span>
+                      : <span className="text-muted-foreground">—</span>}
                   </TableCell>
                   <TableCell className="text-right">
                     {r.secrets_count > 0
