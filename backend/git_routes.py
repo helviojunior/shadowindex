@@ -140,6 +140,7 @@ def _repo_dict(r: GitRepo) -> Dict[str, Any]:
         "pipelines_state": getattr(r, "pipelines_state", None) or "pending",
         "leaks_count": r.leaks_count,
         "files_count": r.files_count,
+        "clone_size_bytes": getattr(r, "clone_size_bytes", None),
         "history_indexed": bool(getattr(r, "history_indexed", False)),
         "commits_count": getattr(r, "commits_count", None),
         "branches_count": getattr(r, "branches_count", None),

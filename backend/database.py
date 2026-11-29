@@ -909,6 +909,9 @@ class GitRepo(Base):
     pipelines_state = Column(String, default="pending")
     leaks_count = Column(Integer, default=0)
     files_count = Column(Integer, default=0)
+    # Tamanho REAL em disco do clone (bytes), medido logo após o clone (inclui .git).
+    # Diferente de size_kb, que é o tamanho informado pela API da plataforma.
+    clone_size_bytes = Column(BigInteger, nullable=True)
     history_indexed = Column(Boolean, default=False)  # True = histórico de commits indexado (clone completo)
     commits_count = Column(Integer, nullable=True)     # nº de commits percorridos
     # CI/CD: contadores e notas das últimas coletas (p/ abas Secrets/Pipeline).
@@ -1269,6 +1272,8 @@ async def apply_pending_migrations():
                 ("processed_state", "VARCHAR DEFAULT 'pending'"),
                 ("secrets_state", "VARCHAR DEFAULT 'pending'"),
                 ("pipelines_state", "VARCHAR DEFAULT 'pending'"),
+                # Tamanho real em disco do clone (bytes)
+                ("clone_size_bytes", "BIGINT"),
             ])
             # Backfill das flags a partir do estado legado (idempotente): só mexe
             # em linhas que ainda estão no default 'pending'.

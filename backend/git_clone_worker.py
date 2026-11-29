@@ -636,6 +636,13 @@ class GitCloneWorker:
                 if await self._is_cancelled(db, job_id):
                     return
 
+                # Tamanho REAL em disco do clone (inclui .git), medido agora — ainda
+                # no processo de clone, antes do handoff. Em thread p/ não travar o loop.
+                try:
+                    repo.clone_size_bytes = await asyncio.to_thread(_dir_size, clone_dir)
+                except Exception:  # noqa: BLE001
+                    repo.clone_size_bytes = None
+
                 # HANDOFF -> fila de pós-processamento (gitleaks/extração/index)
                 job.status = "cloned"
                 job.current_step = "queued"
