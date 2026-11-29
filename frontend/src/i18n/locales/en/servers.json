@@ -1,4 +1,22 @@
 {
+  "delete": {
+    "title": "Delete server",
+    "warning": "This permanently deletes the server and all of its data.",
+    "bulletIndex": "The OpenSearch search index (idx_<id>_server) will be dropped",
+    "bulletDisk": "Downloaded files on disk will be removed (moved to backup)",
+    "bulletDb": "Database records (shares, items, files, leaks) will be deleted",
+    "async": "Because of the data volume, deletion runs in the background and may take a while.",
+    "typeToConfirm": "To confirm, type the server name:",
+    "cancel": "Cancel",
+    "confirm": "Delete permanently",
+    "queued": "Deletion queued — running in the background",
+    "error": "Failed to queue the deletion",
+    "state": {
+      "pending": "Deleting…",
+      "running": "Deleting…",
+      "failed": "Deletion failed"
+    }
+  },
   "title": "Servers",
   "subtitle": "Manage monitored servers",
   "addServer": "Add Server",

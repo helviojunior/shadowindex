@@ -356,6 +356,12 @@ class Server(Base):
     # Legacy fields (mantidos para compatibilidade)
     plugin_type = Column(String, default="soap_api")  # Deprecated - use plugin_instance_id
     plugin_config = Column(JSON, nullable=True)  # Deprecated - use plugin_instance_id
+    # Exclusão assíncrona (cron): o operador marca e o deletion_worker executa na
+    # ordem índice OpenSearch -> disco (backup) -> hard-delete DB. Enquanto
+    # deletion_state != None o objeto está "em exclusão" (some/desabilita na UI).
+    deletion_state = Column(String, nullable=True, index=True)  # None | pending | running | failed
+    deletion_requested_at = Column(DateTime(timezone=True), nullable=True)
+    deletion_error = Column(Text, nullable=True)
 
 class ServerShare(Base):
     __tablename__ = "server_shares"
@@ -922,6 +928,12 @@ class GitRepo(Base):
     ci_pipelines_note = Column(Text, nullable=True)
     branches_count = Column(Integer, nullable=True)    # nº de branches percorridas
     cloned_at = Column(DateTime(timezone=True), nullable=True)
+    # Exclusão assíncrona (cron): ver Server.deletion_state. Ordem executada pelo
+    # deletion_worker: índice OpenSearch (idx_<guid>_repo) -> clone em disco
+    # (backup) -> hard-delete DB.
+    deletion_state = Column(String, nullable=True, index=True)  # None | pending | running | failed
+    deletion_requested_at = Column(DateTime(timezone=True), nullable=True)
+    deletion_error = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -1274,7 +1286,24 @@ async def apply_pending_migrations():
                 ("pipelines_state", "VARCHAR DEFAULT 'pending'"),
                 # Tamanho real em disco do clone (bytes)
                 ("clone_size_bytes", "BIGINT"),
+                # Exclusão assíncrona (cron)
+                ("deletion_state", "VARCHAR"),
+                ("deletion_requested_at", "TIMESTAMPTZ"),
+                ("deletion_error", "TEXT"),
             ])
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_git_repos_deletion_state "
+                "ON git_repos (deletion_state)"
+            ))
+            await _pg_add_cols('servers', [
+                ("deletion_state", "VARCHAR"),
+                ("deletion_requested_at", "TIMESTAMPTZ"),
+                ("deletion_error", "TEXT"),
+            ])
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_servers_deletion_state "
+                "ON servers (deletion_state)"
+            ))
             # Backfill das flags a partir do estado legado (idempotente): só mexe
             # em linhas que ainda estão no default 'pending'.
             await conn.execute(text(

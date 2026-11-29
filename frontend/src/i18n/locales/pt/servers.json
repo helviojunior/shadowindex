@@ -2,6 +2,24 @@
   "title": "Servidores",
   "subtitle": "Gerencie os servidores monitorados",
   "addServer": "Adicionar Servidor",
+  "delete": {
+    "title": "Excluir servidor",
+    "warning": "Esta ação exclui permanentemente o servidor e todos os seus dados.",
+    "bulletIndex": "O índice de busca no OpenSearch (idx_<id>_server) será apagado",
+    "bulletDisk": "Os arquivos baixados em disco serão removidos (movidos para backup)",
+    "bulletDb": "Os registros no banco (shares, itens, arquivos, leaks) serão excluídos",
+    "async": "Pelo volume de dados, a exclusão roda em segundo plano e pode demorar.",
+    "typeToConfirm": "Para confirmar, digite o nome do servidor:",
+    "cancel": "Cancelar",
+    "confirm": "Excluir definitivamente",
+    "queued": "Exclusão enfileirada — rodando em segundo plano",
+    "error": "Falha ao enfileirar a exclusão",
+    "state": {
+      "pending": "Excluindo…",
+      "running": "Excluindo…",
+      "failed": "Falha na exclusão"
+    }
+  },
   "pluginType": {
     "direct": "Direto"
   },

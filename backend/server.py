@@ -571,6 +571,7 @@ class ServerResponse(BaseModel):
     plugin_instance_name: Optional[str] = None  # Nome da instância do plugin
     plugin_type: Optional[str] = "soap_api"
     plugin_config: Optional[dict] = None
+    deletion_state: Optional[str] = None  # None | pending | running | failed (exclusão async)
 
 class ServerShareResponse(BaseModel):
     id: int
@@ -2117,7 +2118,8 @@ async def get_servers(db: AsyncSession = Depends(get_db_readonly)):
             plugin_type=server.plugin_type,
             plugin_config=server.plugin_config,
             has_no_admin_shares=server.has_no_admin_shares,
-            is_unreachable=server.is_unreachable
+            is_unreachable=server.is_unreachable,
+            deletion_state=getattr(server, "deletion_state", None),
         ))
 
     return response
@@ -2250,10 +2252,38 @@ async def update_server_full(server_id: int, server: ServerCreate, db: AsyncSess
     await db.refresh(db_server)
     return db_server
 
+class ServerDeleteRequest(BaseModel):
+    confirm_name: str = ""   # deve bater com server.name (confirmação do operador)
+
+
+@api_router.post("/servers/{server_id}/request-delete")
+async def request_delete_server(server_id: int, req: ServerDeleteRequest,
+                                db: AsyncSession = Depends(get_db)):
+    """Marca o servidor para EXCLUSÃO ASSÍNCRONA (o deletion_worker executa:
+    índice OpenSearch -> storage em disco (backup) -> hard-delete no banco). Exige
+    confirmação digitando o nome exato do servidor. A exclusão roda em background
+    pelo cron/worker porque pode demorar pelo volume de dados."""
+    result = await db.execute(select(Server).where(Server.id == server_id))
+    server = result.scalar_one_or_none()
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor não encontrado")
+    if (req.confirm_name or "").strip() != (server.name or "").strip():
+        raise HTTPException(status_code=400,
+                            detail="Confirmação inválida: digite o nome exato do servidor.")
+    if server.deletion_state in ("pending", "running"):
+        return {"success": True, "already": True, "deletion_state": server.deletion_state}
+    server.deletion_state = "pending"
+    server.deletion_requested_at = datetime.now(timezone.utc)
+    server.deletion_error = None
+    await db.commit()
+    return {"success": True, "deletion_state": "pending"}
+
+
 @api_router.delete("/servers/{server_id}")
 async def delete_server(server_id: int, db: AsyncSession = Depends(get_db)):
     """
-    Exclui um servidor do banco de dados.
+    [LEGADO/síncrono] Exclui um servidor imediatamente. A UI agora usa
+    POST /servers/{id}/request-delete (exclusão async via deletion_worker).
     - Move o diretório de storage para storage_deleted
     - Exporta os dados do servidor em JSON junto com o diretório
     """
@@ -5704,6 +5734,14 @@ async def startup_event():
         print("=== STARTUP: Git clone worker started successfully ===", flush=True)
     except Exception as e:
         print(f"=== STARTUP ERROR: Failed to start git clone worker: {e} ===", flush=True)
+
+    # Iniciar worker de exclusão assíncrona (repos/servers marcados p/ exclusão)
+    try:
+        from deletion_worker import start_deletion_worker
+        await start_deletion_worker()
+        print("=== STARTUP: Deletion worker started successfully ===", flush=True)
+    except Exception as e:
+        print(f"=== STARTUP ERROR: Failed to start deletion worker: {e} ===", flush=True)
 
     # Iniciar watchdog de banco de dados
     try:

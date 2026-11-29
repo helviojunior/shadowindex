@@ -141,6 +141,7 @@ def _repo_dict(r: GitRepo) -> Dict[str, Any]:
         "leaks_count": r.leaks_count,
         "files_count": r.files_count,
         "clone_size_bytes": getattr(r, "clone_size_bytes", None),
+        "deletion_state": getattr(r, "deletion_state", None),
         "history_indexed": bool(getattr(r, "history_indexed", False)),
         "commits_count": getattr(r, "commits_count", None),
         "branches_count": getattr(r, "branches_count", None),
@@ -1636,6 +1637,31 @@ async def process_repo_now(guid: str, db=Depends(get_db)):
     await db.commit()
     await db.refresh(job)
     return {"success": True, "forced": True, "job_id": job.id, "mode": "enqueued"}
+
+
+class _DeleteRequest(BaseModel):
+    confirm_name: str = ""   # deve bater com repo.full_name (confirmação do operador)
+
+
+@router.post("/repos/{guid}/request-delete")
+async def request_delete_repo(guid: str, req: _DeleteRequest, db=Depends(get_db)):
+    """Marca o repositório para EXCLUSÃO ASSÍNCRONA (o deletion_worker executa:
+    índice OpenSearch -> clone em disco (backup) -> hard-delete no banco). Exige que
+    o operador confirme digitando o full_name exato. A exclusão pode demorar pelo
+    volume de dados, por isso é feita em background pelo cron/worker."""
+    repo = (await db.execute(select(GitRepo).where(GitRepo.guid == guid))).scalar_one_or_none()
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repositório não encontrado")
+    if (req.confirm_name or "").strip() != (repo.full_name or "").strip():
+        raise HTTPException(status_code=400,
+                            detail="Confirmação inválida: digite o nome exato do repositório.")
+    if repo.deletion_state in ("pending", "running"):
+        return {"success": True, "already": True, "deletion_state": repo.deletion_state}
+    repo.deletion_state = "pending"
+    repo.deletion_requested_at = datetime.now(timezone.utc)
+    repo.deletion_error = None
+    await db.commit()
+    return {"success": True, "deletion_state": "pending"}
 
 
 # --------------------------------------------------------------------------

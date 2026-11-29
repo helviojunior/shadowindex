@@ -4,6 +4,18 @@ OpenSearch client for the GIT module.
 Indexes the textual content of cloned repository files so they can be searched
 quickly (with highlighting). Degrades gracefully: if OpenSearch is unreachable
 the worker keeps going and the ILIKE fallback in git_routes still works.
+
+Índice-por-objeto
+-----------------
+Cada repositório tem o SEU próprio índice: ``idx_<guid>_repo`` (guid = id interno
+do DB). As buscas textuais varrem TODOS os índices via o padrão ``idx_*`` (pega
+repos e, no futuro, servers com a mesma estrutura). Vantagem: excluir um objeto
+é só apagar o índice dele (``indices.delete``), operação O(1) no servidor em vez
+de um ``delete_by_query`` varrendo um índice gigante compartilhado.
+
+Transição: o índice legado único (``shadowindex-git``) continua sendo incluído
+nas buscas enquanto existir; conforme os repos são reprocessados, seus docs
+migram para o índice próprio e são removidos do legado.
 """
 import os
 import logging
@@ -12,10 +24,17 @@ from typing import Optional, List, Dict, Any
 logger = logging.getLogger(__name__)
 
 OPENSEARCH_URL = os.environ.get("OPENSEARCH_URL", "").strip()
-GIT_INDEX = "shadowindex-git"
+
+# Índice legado único (pré índice-por-objeto). Mantido só para leitura/limpeza
+# durante a transição; nada novo é escrito nele.
+LEGACY_GIT_INDEX = "shadowindex-git"
+
+# Padrão que casa TODOS os índices de objetos (repos e, no futuro, servers).
+ALL_PATTERN = "idx_*"
 
 _client = None
-_index_ready = False
+# Cache de índices já garantidos nesta instância (evita exists() repetido).
+_ready_indices: set = set()
 
 INDEX_MAPPING = {
     "settings": {
@@ -54,6 +73,16 @@ def is_enabled() -> bool:
     return bool(OPENSEARCH_URL)
 
 
+def repo_index_name(guid: str) -> str:
+    """Nome do índice de um repositório. OpenSearch exige nome minúsculo."""
+    return f"idx_{str(guid).lower()}_repo"
+
+
+def server_index_name(guid: str) -> str:
+    """Nome do índice de um server (reservado p/ uso futuro; usado na exclusão)."""
+    return f"idx_{str(guid).lower()}_server"
+
+
 def get_client():
     """Lazily build the OpenSearch client. Returns None if disabled/unavailable."""
     global _client
@@ -80,22 +109,38 @@ def get_client():
 
 
 def ensure_index() -> bool:
-    """Create the git index with mapping if it does not exist. Best-effort."""
-    global _index_ready
-    if _index_ready:
-        return True
+    """Checagem de conectividade no startup. Com índice-por-objeto não há um índice
+    global a criar — cada índice nasce sob demanda em ensure_repo_index(). Mantida
+    para compatibilidade com o startup do server."""
     client = get_client()
     if client is None:
         return False
     try:
-        if not client.indices.exists(index=GIT_INDEX):
-            client.indices.create(index=GIT_INDEX, body=INDEX_MAPPING)
-            logger.info(f"[opensearch] created index {GIT_INDEX}")
-        _index_ready = True
+        client.cluster.health(request_timeout=5)
         return True
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"[opensearch] ensure_index failed: {e}")
+        logger.warning(f"[opensearch] connectivity check failed: {e}")
         return False
+
+
+def ensure_repo_index(guid: str) -> Optional[str]:
+    """Garante o índice ``idx_<guid>_repo`` (cria com mapping se faltar).
+    Retorna o nome do índice, ou None se indisponível."""
+    idx = repo_index_name(guid)
+    if idx in _ready_indices:
+        return idx
+    client = get_client()
+    if client is None:
+        return None
+    try:
+        if not client.indices.exists(index=idx):
+            client.indices.create(index=idx, body=INDEX_MAPPING)
+            logger.info(f"[opensearch] created index {idx}")
+        _ready_indices.add(idx)
+        return idx
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[opensearch] ensure_repo_index({idx}) failed: {e}")
+        return None
 
 
 def health() -> Dict[str, Any]:
@@ -118,11 +163,10 @@ def health() -> Dict[str, Any]:
 
 
 def bulk_index(docs: List[Dict[str, Any]]) -> int:
-    """Index a list of file documents. Each doc must carry a unique '_id'.
-    Returns the number of successfully indexed docs (0 on failure)."""
+    """Index a list of file documents. Cada doc traz 'repo_guid' e é roteado para o
+    índice próprio do repo (idx_<guid>_repo), criado sob demanda. Each doc may carry
+    a unique '_id'. Returns the number of successfully indexed docs (0 on failure)."""
     if not docs:
-        return 0
-    if not ensure_index():
         return 0
     client = get_client()
     if client is None:
@@ -130,12 +174,24 @@ def bulk_index(docs: List[Dict[str, Any]]) -> int:
     try:
         from opensearchpy import helpers
         actions = []
+        ensured: set = set()
         for d in docs:
+            guid = d.get("repo_guid")
+            if not guid:
+                # Sem repo_guid não há como rotear; ignora (não deveria ocorrer).
+                continue
+            idx = repo_index_name(guid)
+            if idx not in ensured:
+                if ensure_repo_index(guid) is None:
+                    return 0
+                ensured.add(idx)
             doc_id = d.pop("_id", None)
-            action = {"_op_type": "index", "_index": GIT_INDEX, "_source": d}
+            action = {"_op_type": "index", "_index": idx, "_source": d}
             if doc_id is not None:
                 action["_id"] = doc_id
             actions.append(action)
+        if not actions:
+            return 0
         success, errors = helpers.bulk(client, actions, stats_only=False, raise_on_error=False)
         if errors:
             logger.warning(f"[opensearch] bulk had {len(errors)} errors (indexed {success})")
@@ -145,22 +201,47 @@ def bulk_index(docs: List[Dict[str, Any]]) -> int:
         return 0
 
 
-def delete_repo(repo_guid: str) -> bool:
-    """Remove all documents of a repo from the index."""
+def delete_index(name: str) -> bool:
+    """Apaga um índice pelo nome (best-effort, ignora 404)."""
     client = get_client()
     if client is None:
         return False
     try:
+        client.indices.delete(index=name, ignore=[404])
+        _ready_indices.discard(name)
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[opensearch] delete_index({name}) failed: {e}")
+        return False
+
+
+def delete_repo(repo_guid: str) -> bool:
+    """Remove TODO o conteúdo indexado de um repo: apaga o índice próprio
+    (idx_<guid>_repo) e, durante a transição, também remove os docs do índice
+    legado por query. Idempotente."""
+    client = get_client()
+    if client is None:
+        return False
+    ok = delete_index(repo_index_name(repo_guid))
+    # Limpeza do legado (se ainda existir): remove docs deste repo.
+    try:
         client.delete_by_query(
-            index=GIT_INDEX,
+            index=LEGACY_GIT_INDEX,
             body={"query": {"term": {"repo_guid": repo_guid}}},
             ignore=[404],
             refresh=True,
         )
-        return True
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"[opensearch] delete_repo failed: {e}")
-        return False
+    except Exception:  # noqa: BLE001
+        pass
+    return ok
+
+
+def _search_targets(repo_guid: Optional[str]) -> List[str]:
+    """Índices a consultar. Para um repo específico, o índice dele + legado
+    (filtrado por repo_guid). Caso geral: todos (idx_*) + legado."""
+    if repo_guid:
+        return [repo_index_name(repo_guid), LEGACY_GIT_INDEX]
+    return [ALL_PATTERN, LEGACY_GIT_INDEX]
 
 
 def search_content(
@@ -169,9 +250,9 @@ def search_content(
     size: int = 50,
     highlight: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Full-text search over indexed file content.
-    Returns a dict {total, hits:[{repo_guid, repo_full_name, rel_path, name, score, highlights:[...]}]}
-    or None if OpenSearch is unavailable (caller should fall back to ILIKE)."""
+    """Full-text search over indexed file content (todos os índices idx_* + legado).
+    Returns a dict {total, hits:[...]} or None if OpenSearch is unavailable
+    (caller should fall back to ILIKE)."""
     client = get_client()
     if client is None:
         return None
@@ -184,6 +265,8 @@ def search_content(
     }]
     filt = []
     if repo_guid:
+        # Com o índice legado ainda incluído, mantém o filtro por repo_guid para
+        # não vazar docs de outros repos que ainda estejam no legado.
         filt.append({"term": {"repo_guid": repo_guid}})
     body: Dict[str, Any] = {
         "size": size,
@@ -198,7 +281,12 @@ def search_content(
             "post_tags": ["</mark>"],
         }
     try:
-        res = client.search(index=GIT_INDEX, body=body)
+        res = client.search(
+            index=",".join(_search_targets(repo_guid)),
+            body=body,
+            ignore_unavailable=True,
+            allow_no_indices=True,
+        )
         hits = []
         for h in res.get("hits", {}).get("hits", []):
             src = h.get("_source", {})

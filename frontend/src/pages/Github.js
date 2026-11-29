@@ -17,8 +17,12 @@ import {
   Library, Search, Star, AlertTriangle, FileText,
   Loader2, Clock, CheckCircle, XCircle, RefreshCw, ExternalLink,
   GitBranch, GitCommit, DownloadCloud, MinusCircle, KeyRound, Workflow, Cpu, HardDrive,
-  ArrowUp, ArrowDown, ArrowUpDown,
+  ArrowUp, ArrowDown, ArrowUpDown, Trash2,
 } from 'lucide-react';
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
+} from '@/components/ui/alert-dialog';
 import OriginLogo from '@/components/OriginLogo';
 import { cn } from '@/lib/utils';
 
@@ -86,6 +90,9 @@ export default function Github() {
   const [searchingContent, setSearchingContent] = useState(false);
   const [retryBusy, setRetryBusy] = useState(null); // guid em retry, ou 'all'
   const [flagBusy, setFlagBusy] = useState(null); // `${guid}:${dim}` em reexecução
+  const [deleteTarget, setDeleteTarget] = useState(null); // repo em exclusão (modal)
+  const [deleteConfirm, setDeleteConfirm] = useState(''); // texto digitado p/ confirmar
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const loadRepos = useCallback(async () => {
     setLoading(true);
@@ -148,6 +155,26 @@ export default function Github() {
   }, []);
 
   useEffect(() => { loadRepos(); loadStats(); }, [loadRepos, loadStats]);
+
+  // Exclusão assíncrona: marca o repo para o deletion_worker (índice -> disco -> DB).
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    if (deleteConfirm.trim() !== deleteTarget.full_name) return;
+    setDeleteBusy(true);
+    try {
+      await axios.post(`${API}/git/repos/${deleteTarget.guid}/request-delete`, {
+        confirm_name: deleteConfirm.trim(),
+      });
+      toast.success(t('delete.queued'));
+      setDeleteTarget(null);
+      setDeleteConfirm('');
+      await Promise.all([loadRepos(), loadStats()]);
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || t('delete.error'));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   const runContentSearch = async () => {
     const term = contentQ.trim();
@@ -463,6 +490,25 @@ export default function Github() {
                           <ExternalLink className="w-4 h-4" />
                         </a>
                       )}
+                      {r.deletion_state ? (
+                        <Badge variant="outline" className={cn(
+                          'text-[10px] gap-1',
+                          r.deletion_state === 'failed'
+                            ? 'text-red-500 border-red-500/50'
+                            : 'text-muted-foreground',
+                        )}>
+                          {r.deletion_state !== 'failed' && <Loader2 className="w-3 h-3 animate-spin" />}
+                          {t(`delete.state.${r.deletion_state}`)}
+                        </Badge>
+                      ) : (
+                        <Button variant="ghost" size="sm"
+                          className="h-7 w-7 p-0 text-muted-foreground hover:text-red-500"
+                          title={t('delete.action')}
+                          onClick={() => { setDeleteTarget(r); setDeleteConfirm(''); }}
+                          data-testid="git-delete-repo">
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -471,6 +517,42 @@ export default function Github() {
           </Table>
         </CardContent>
       </Card>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) { setDeleteTarget(null); setDeleteConfirm(''); } }}>
+        <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-red-500">
+              <Trash2 className="w-5 h-5" />{t('delete.title')}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm">
+                <p>{t('delete.warning')}</p>
+                <ul className="list-disc pl-5 text-muted-foreground space-y-0.5">
+                  <li>{t('delete.bulletIndex')}</li>
+                  <li>{t('delete.bulletDisk')}</li>
+                  <li>{t('delete.bulletDb')}</li>
+                </ul>
+                <p className="text-muted-foreground">{t('delete.async')}</p>
+                <p>{t('delete.typeToConfirm')} <code className="px-1 py-0.5 rounded bg-muted font-mono text-foreground">{deleteTarget?.full_name}</code></p>
+                <Input autoFocus value={deleteConfirm}
+                  onChange={(e) => setDeleteConfirm(e.target.value)}
+                  placeholder={deleteTarget?.full_name}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && deleteConfirm.trim() === deleteTarget?.full_name) confirmDelete(); }} />
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteBusy}>{t('delete.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+              disabled={deleteBusy || deleteConfirm.trim() !== deleteTarget?.full_name}
+              onClick={(e) => { e.preventDefault(); confirmDelete(); }}>
+              {deleteBusy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1" />}
+              {t('delete.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

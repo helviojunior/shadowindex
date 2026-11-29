@@ -63,6 +63,25 @@
     "failed": "Falha",
     "not_cloned": "Não clonado"
   },
+  "delete": {
+    "action": "Excluir repositório",
+    "title": "Excluir repositório",
+    "warning": "Esta ação exclui permanentemente o repositório e todos os seus dados.",
+    "bulletIndex": "O índice de busca no OpenSearch (idx_<id>_repo) será apagado",
+    "bulletDisk": "O clone em disco será removido (movido para backup)",
+    "bulletDb": "Os registros no banco (arquivos, jobs, secrets, leaks) serão excluídos",
+    "async": "Pelo volume de dados, a exclusão roda em segundo plano e pode demorar.",
+    "typeToConfirm": "Para confirmar, digite o nome do repositório:",
+    "cancel": "Cancelar",
+    "confirm": "Excluir definitivamente",
+    "queued": "Exclusão enfileirada — rodando em segundo plano",
+    "error": "Falha ao enfileirar a exclusão",
+    "state": {
+      "pending": "Excluindo…",
+      "running": "Excluindo…",
+      "failed": "Falha na exclusão"
+    }
+  },
   "browser": {
     "back": "Voltar aos repositórios",
     "files": "Arquivos",

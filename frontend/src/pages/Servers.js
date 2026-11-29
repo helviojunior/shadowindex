@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
+import { cn } from '@/lib/utils';
 import { Trash2, Plus, CheckCircle, XCircle, HardDrive, Download, Network, Pencil, X, Check, ChevronUp, ArrowUpDown, ArrowUp, ArrowDown, Search, Plug, ShieldAlert, AlertTriangle, Loader2, AlertCircle, Unplug, FolderOpen, Star, CheckCheck } from 'lucide-react';
 import {
   AlertDialog,
@@ -79,6 +80,12 @@ const Servers = () => {
     open: false,
     existingServer: null
   });
+
+  // Exclusão assíncrona (índice OpenSearch -> disco -> hard-delete DB), com
+  // confirmação por digitação do nome.
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Limpeza em lote (inacessíveis / sem tentativa de acesso)
   const [cleanupDialog, setCleanupDialog] = useState({
@@ -372,14 +379,23 @@ const Servers = () => {
     setDuplicateConfirmDialog({ open: false, existingServer: null });
   };
 
-  const handleDelete = async (id) => {
+  const confirmDeleteServer = async () => {
+    if (!deleteTarget) return;
+    if (deleteConfirm.trim() !== deleteTarget.name) return;
+    setDeleteBusy(true);
     try {
-      await axios.delete(`${API}/servers/${id}`);
-      toast.success(t('toast.deleted'));
+      await axios.post(`${API}/servers/${deleteTarget.id}/request-delete`, {
+        confirm_name: deleteConfirm.trim(),
+      });
+      toast.success(t('delete.queued'));
+      setDeleteTarget(null);
+      setDeleteConfirm('');
       loadServers();
     } catch (error) {
       console.error('Error deleting server:', error);
-      toast.error(t('toast.deleteError'));
+      toast.error(error?.response?.data?.detail || t('delete.error'));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -1021,15 +1037,27 @@ const Servers = () => {
                         {formatDate(server.last_verified_at)}
                       </td>
                       <td className="p-3 text-center">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleDelete(server.id)}
-                          data-testid={`delete-server-${server.id}`}
-                          className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        {server.deletion_state ? (
+                          <Badge variant="outline" className={cn(
+                            'text-[10px] gap-1',
+                            server.deletion_state === 'failed'
+                              ? 'text-red-500 border-red-500/50'
+                              : 'text-muted-foreground',
+                          )}>
+                            {server.deletion_state !== 'failed' && <Loader2 className="w-3 h-3 animate-spin" />}
+                            {t(`delete.state.${server.deletion_state}`)}
+                          </Badge>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => { setDeleteTarget(server); setDeleteConfirm(''); }}
+                            data-testid={`delete-server-${server.id}`}
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1039,6 +1067,43 @@ const Servers = () => {
           )}
         </CardContent>
       </Card>
+
+      {/* Dialog de confirmação de exclusão (digitar o nome) */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) { setDeleteTarget(null); setDeleteConfirm(''); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="w-5 h-5" />{t('delete.title')}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm">
+                <p>{t('delete.warning')}</p>
+                <ul className="list-disc pl-5 text-muted-foreground space-y-0.5">
+                  <li>{t('delete.bulletIndex')}</li>
+                  <li>{t('delete.bulletDisk')}</li>
+                  <li>{t('delete.bulletDb')}</li>
+                </ul>
+                <p className="text-muted-foreground">{t('delete.async')}</p>
+                <p>{t('delete.typeToConfirm')} <code className="px-1 py-0.5 rounded bg-muted font-mono text-foreground">{deleteTarget?.name}</code></p>
+                <Input autoFocus value={deleteConfirm}
+                  onChange={(e) => setDeleteConfirm(e.target.value)}
+                  placeholder={deleteTarget?.name}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && deleteConfirm.trim() === deleteTarget?.name) confirmDeleteServer(); }} />
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteBusy}>{t('delete.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+              disabled={deleteBusy || deleteConfirm.trim() !== deleteTarget?.name}
+              onClick={(e) => { e.preventDefault(); confirmDeleteServer(); }}>
+              {deleteBusy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1" />}
+              {t('delete.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Dialog de confirmação de IP duplicado */}
       <AlertDialog open={duplicateConfirmDialog.open} onOpenChange={(open) => !open && handleCancelDuplicate()}>

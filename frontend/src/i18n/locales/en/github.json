@@ -63,6 +63,25 @@
     "failed": "Failed",
     "not_cloned": "Not cloned"
   },
+  "delete": {
+    "action": "Delete repository",
+    "title": "Delete repository",
+    "warning": "This permanently deletes the repository and all of its data.",
+    "bulletIndex": "The OpenSearch search index (idx_<id>_repo) will be dropped",
+    "bulletDisk": "The on-disk clone will be removed (moved to backup)",
+    "bulletDb": "Database records (files, jobs, secrets, leaks) will be deleted",
+    "async": "Because of the data volume, deletion runs in the background and may take a while.",
+    "typeToConfirm": "To confirm, type the repository name:",
+    "cancel": "Cancel",
+    "confirm": "Delete permanently",
+    "queued": "Deletion queued — running in the background",
+    "error": "Failed to queue the deletion",
+    "state": {
+      "pending": "Deleting…",
+      "running": "Deleting…",
+      "failed": "Deletion failed"
+    }
+  },
   "browser": {
     "back": "Back to repositories",
     "files": "Files",
