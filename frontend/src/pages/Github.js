@@ -17,6 +17,7 @@ import {
   Library, Search, Star, AlertTriangle, FileText,
   Loader2, Clock, CheckCircle, XCircle, RefreshCw, ExternalLink,
   GitBranch, GitCommit, DownloadCloud, MinusCircle, KeyRound, Workflow, Cpu, HardDrive,
+  ArrowUp, ArrowDown, ArrowUpDown,
 } from 'lucide-react';
 import OriginLogo from '@/components/OriginLogo';
 import { cn } from '@/lib/utils';
@@ -75,6 +76,8 @@ export default function Github() {
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState('updated'); // coluna de ordenação
+  const [order, setOrder] = useState('desc');   // 'asc' | 'desc'
   const [stats, setStats] = useState(null);
 
   const [contentQ, setContentQ] = useState('');
@@ -90,6 +93,8 @@ export default function Github() {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (statusFilter !== 'all') params.set('clone_status', statusFilter);
+      params.set('sort', sort);
+      params.set('order', order);
       params.set('limit', '100');
       const res = await axios.get(`${API}/git/repos?${params.toString()}`);
       setRepos(res.data?.repos || []);
@@ -100,7 +105,40 @@ export default function Github() {
     } finally {
       setLoading(false);
     }
-  }, [q, statusFilter, t]);
+  }, [q, statusFilter, sort, order, t]);
+
+  // Clique no cabeçalho: alterna asc/desc na mesma coluna, ou troca de coluna
+  // (nova coluna de texto começa asc; numérica começa desc).
+  const toggleSort = useCallback((col) => {
+    if (sort === col) {
+      setOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSort(col);
+      setOrder((col === 'language' || col === 'name') ? 'asc' : 'desc');
+    }
+  }, [sort]);
+
+  // Cabeçalho de coluna ordenável (clicável, com seta de direção).
+  const sortHead = (col, label, align = 'left') => {
+    const active = sort === col;
+    const Icon = active ? (order === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+    return (
+      <TableHead className={cn(align === 'right' && 'text-right')}>
+        <button
+          type="button"
+          onClick={() => toggleSort(col)}
+          className={cn(
+            'inline-flex items-center gap-1 select-none transition-colors hover:text-foreground',
+            align === 'right' && 'flex-row-reverse',
+            active ? 'text-foreground font-medium' : 'text-muted-foreground',
+          )}
+        >
+          <span>{label}</span>
+          <Icon className={cn('h-3.5 w-3.5', !active && 'opacity-40')} />
+        </button>
+      </TableHead>
+    );
+  };
 
   const loadStats = useCallback(async () => {
     try {
@@ -327,17 +365,17 @@ export default function Github() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t('table.repo')}</TableHead>
-                <TableHead>{t('table.language')}</TableHead>
-                <TableHead className="text-right">{t('table.branches')}</TableHead>
-                <TableHead className="text-right">{t('table.commits')}</TableHead>
-                <TableHead className="text-right">{t('table.stars')}</TableHead>
-                <TableHead className="text-right">{t('table.files')}</TableHead>
-                <TableHead className="text-right">{t('table.size')}</TableHead>
-                <TableHead className="text-right">{t('table.secrets')}</TableHead>
-                <TableHead className="text-right">{t('table.pipelines')}</TableHead>
-                <TableHead className="text-right">{t('table.leaks')}</TableHead>
-                <TableHead>{t('table.states')}</TableHead>
+                {sortHead('name', t('table.repo'))}
+                {sortHead('language', t('table.language'))}
+                {sortHead('branches', t('table.branches'), 'right')}
+                {sortHead('commits', t('table.commits'), 'right')}
+                {sortHead('stars', t('table.stars'), 'right')}
+                {sortHead('files', t('table.files'), 'right')}
+                {sortHead('size', t('table.size'), 'right')}
+                {sortHead('secrets', t('table.secrets'), 'right')}
+                {sortHead('pipelines', t('table.pipelines'), 'right')}
+                {sortHead('leaks', t('table.leaks'), 'right')}
+                {sortHead('states', t('table.states'))}
                 <TableHead>{t('table.status')}</TableHead>
                 <TableHead className="w-10"></TableHead>
               </TableRow>

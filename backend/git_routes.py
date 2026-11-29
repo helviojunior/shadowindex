@@ -459,6 +459,7 @@ async def list_repos(
     tag: Optional[str] = None,
     clone_status: Optional[str] = None,
     sort: str = "updated",
+    order: str = "desc",
     limit: int = Query(50, le=500),
     offset: int = 0,
     db=Depends(get_db_readonly),
@@ -478,12 +479,25 @@ async def list_repos(
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = (await db.execute(count_stmt)).scalar() or 0
 
-    if sort == "stars":
-        stmt = stmt.order_by(desc(GitRepo.stars))
-    elif sort == "name":
-        stmt = stmt.order_by(asc(GitRepo.full_name))
-    else:
-        stmt = stmt.order_by(desc(GitRepo.updated_at))
+    # Colunas ordenáveis da tabela de Repositórios (clicáveis no frontend).
+    _SORT_COLS = {
+        "language": GitRepo.language,
+        "branches": GitRepo.branches_count,
+        "commits": GitRepo.commits_count,
+        "stars": GitRepo.stars,
+        "files": GitRepo.files_count,
+        "size": GitRepo.clone_size_bytes,
+        "secrets": GitRepo.secrets_count,
+        "pipelines": GitRepo.pipelines_count,
+        "leaks": GitRepo.leaks_count,
+        "states": GitRepo.processed_state,
+        "name": GitRepo.full_name,
+        "updated": GitRepo.updated_at,
+    }
+    col = _SORT_COLS.get(sort, GitRepo.updated_at)
+    direction = asc if (order or "").lower() == "asc" else desc
+    # NULLs sempre por último; desempate estável por updated_at desc.
+    stmt = stmt.order_by(nullslast(direction(col)), desc(GitRepo.updated_at))
 
     stmt = stmt.limit(limit).offset(offset)
     repos = (await db.execute(stmt)).scalars().all()
@@ -504,8 +518,15 @@ async def repos_stats(db=Depends(get_db_readonly)):
         )).scalar() or 0
         stats[st] = c
     stats["total"] = (await db.execute(select(func.count(GitRepo.id)))).scalar() or 0
-    # Tamanho total dos arquivos clonados (soma de GitRepoFile.size) + contagem.
+    # Tamanho total em disco dos clones = soma do footprint real medido por clone
+    # (GitRepo.clone_size_bytes, inclui .git), e NÃO a soma de GitRepoFile.size,
+    # que é apenas o subconjunto de texto indexado. É este valor que o Dashboard
+    # usa no card "Downloads" (SMB + git clones).
     stats["total_size_bytes"] = int(
+        (await db.execute(select(func.coalesce(func.sum(GitRepo.clone_size_bytes), 0)))).scalar() or 0
+    )
+    # Tamanho do conteúdo textual efetivamente indexado (subconjunto), para quem precisar.
+    stats["indexed_size_bytes"] = int(
         (await db.execute(select(func.coalesce(func.sum(GitRepoFile.size), 0)))).scalar() or 0
     )
     stats["files"] = (await db.execute(select(func.count(GitRepoFile.id)))).scalar() or 0
