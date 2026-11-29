@@ -404,7 +404,7 @@ export default function Github() {
                 {sortHead('leaks', t('table.leaks'), 'right')}
                 {sortHead('states', t('table.states'))}
                 <TableHead>{t('table.status')}</TableHead>
-                <TableHead className="w-10"></TableHead>
+                <TableHead className="text-right pr-4"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -466,8 +466,8 @@ export default function Github() {
                     </div>
                   </TableCell>
                   <TableCell><StatusBadge status={r.clone_status} /></TableCell>
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
+                  <TableCell className="pr-4" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                       {r.clone_status === 'failed' && (
                         <Button variant="ghost" size="sm" className="h-7 text-amber-500 hover:text-amber-400"
                           title={t('table.retry')}
