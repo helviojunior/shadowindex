@@ -11,6 +11,21 @@
   browser (ServerBrowser/GitRepoBrowser) usam `h-[calc(100vh-120px)] flex flex-col`.
   `max-w-*` em blocos de texto/tooltip internos é permitido.
 
+## Versionamento
+
+- O arquivo **`/VERSION`** na raiz é a **fonte autoritativa** da versão
+  (`MAJOR.MINOR.REVISION`). Todos os módulos internos derivam dele: o backend lê
+  `backend/VERSION` em runtime (`backend/version.py`) e o frontend importa
+  `@/version` (`frontend/src/version.js`). **Nunca** escreva a versão à mão nesses
+  arquivos derivados nem em `frontend/package.json` — eles são gerados.
+- **Regra: todo commit DEVE aumentar o `REVISION`** (3º segmento, **sem limite de
+  teto**: 2.0.1 → 2.0.2 → … → 2.0.173 …). Use `scripts/version.sh bump`, que
+  incrementa o `/VERSION` e **propaga** para os módulos (backend/VERSION,
+  frontend/src/version.js, frontend/package.json). O hook `.githooks/pre-commit`
+  faz isso automaticamente em cada commit — ative uma vez por checkout com
+  `git config core.hooksPath .githooks`. Sem o hook, rode o bump manualmente
+  **antes** de cada commit e inclua os arquivos gerados no mesmo commit.
+
 ## Deploy (stack prod, docker-compose.yml)
 
 - O **frontend** é buildado dentro da imagem **nginx** (`nginx/Dockerfile`, stage

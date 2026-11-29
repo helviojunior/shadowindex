@@ -607,7 +607,8 @@ class FileVersionResponse(BaseModel):
 # Routes
 @api_router.get("/")
 async def root():
-    return {"message": "ShadowIndex API", "version": "1.0.0"}
+    from version import APP_VERSION
+    return {"message": "ShadowIndex API", "version": APP_VERSION}
 
 # Credentials CRUD
 def _autofill_kerberos_principal(data: dict) -> dict:

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ------------------------------------------------------------------------------
+# ShadowIndex: cada commit aumenta o revision (3º segmento do /VERSION), sem teto.
+# O /VERSION na raiz é a fonte autoritativa; o bump é propagado para os módulos
+# internos (backend/VERSION, frontend/src/version.js, frontend/package.json) e
+# re-staged para entrar NESTE commit.
+#
+# Ativar (uma vez por checkout): git config core.hooksPath .githooks
+#
+# Pulagem pontual: COMMIT no modo merge/rebase ou com SKIP_VERSION_BUMP=1.
+# ------------------------------------------------------------------------------
+set -euo pipefail
+
+# Não mexe durante merge/rebase/cherry-pick (evita duplo-bump em replays).
+git_dir="$(git rev-parse --git-dir)"
+if [ -f "$git_dir/MERGE_HEAD" ] || [ -d "$git_dir/rebase-merge" ] || [ -d "$git_dir/rebase-apply" ] || [ -f "$git_dir/CHERRY_PICK_HEAD" ]; then
+  exit 0
+fi
+if [ "${SKIP_VERSION_BUMP:-0}" = "1" ]; then
+  exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+"$ROOT/scripts/version.sh" bump >/dev/null
+
+git add "$ROOT/VERSION" \
+        "$ROOT/backend/VERSION" \
+        "$ROOT/frontend/src/version.js" \
+        "$ROOT/frontend/package.json"
+
+exit 0

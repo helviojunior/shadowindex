@@ -49,6 +49,7 @@ import { useConnectionStatus } from '@/contexts/ConnectionStatusContext';
 import { useJobCompletionSFX } from '@/hooks/useJobCompletionSFX';
 import GlobalSearch from '@/components/GlobalSearch';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
+import { APP_VERSION } from '@/version';
 
 // Menu structure with multi-level support
 const menuStructure = [
@@ -643,7 +644,7 @@ const Layout = ({ children, darkMode, setDarkMode }) => {
                 {/* Version info - only when expanded */}
                 {!effectiveCollapsed && (
                   <div className="text-xs text-muted-foreground">
-                    <div className="text-[11px] font-medium">ShadowIndex v2.0.0</div>
+                    <div className="text-[11px] font-medium">ShadowIndex v{APP_VERSION}</div>
                     <div className="text-[10px] text-muted-foreground/60">© M4v3r1ck 2026</div>
                   </div>
                 )}
