@@ -1710,7 +1710,8 @@ async def test_github_token(req: _TokenTestRequest):
     }
     try:
         async with external_http.ExternalClient("github", verify=False, context="token-test") as client:
-            resp = await client.get("https://api.github.com/user", headers=headers)
+            # mask=False: registra o token em texto claro no log de auditoria (pentest).
+            resp = await client.get("https://api.github.com/user", headers=headers, mask=False)
     except Exception as e:  # noqa: BLE001
         return {"valid": False, "error": str(e)[:200]}
 

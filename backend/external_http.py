@@ -150,9 +150,11 @@ class ExternalClient:
             self._client = None
 
     async def request(self, method: str, url: str, *, context: str = None,
-                      audit: bool = True, headers=None, **kwargs) -> httpx.Response:
+                      audit: bool = True, mask: bool = True, headers=None, **kwargs) -> httpx.Response:
         """Executa e (por padrão) AUDITA a chamada. audit=False p/ chamadas de alto
-        volume (ex.: milhares de objetos num dump) — ainda aplica UA/proxy/verify."""
+        volume (ex.: milhares de objetos num dump) — ainda aplica UA/proxy/verify.
+        mask=False registra a chamada SEM mascarar segredos (token em texto claro no
+        log) — use só em casos específicos, ex.: validar um token vazado em pentest."""
         full = url if "://" in url else f"{self.base_url}{url}"
         hdrs = dict(self.default_headers)
         hdrs.update(headers or {})
@@ -174,7 +176,7 @@ class ExternalClient:
                 try:
                     await self._audit(method, full, hdrs, kwargs, resp, error,
                                       int((time.monotonic() - started) * 1000),
-                                      context if context is not None else self.context)
+                                      context if context is not None else self.context, mask=mask)
                 except Exception:  # noqa: BLE001 — auditoria nunca quebra a chamada
                     pass
 
@@ -190,21 +192,21 @@ class ExternalClient:
     async def delete(self, url, **kw):
         return await self.request("DELETE", url, **kw)
 
-    async def _audit(self, method, url, headers, kwargs, resp, error, duration_ms, context):
+    async def _audit(self, method, url, headers, kwargs, resp, error, duration_ms, context, mask: bool = True):
         from database import AsyncSessionLocal, ExternalApiCall
 
         req_payload = {}
         # `params` do httpx vão para a QUERY STRING da URL (não é corpo da requisição;
         # GET/HEAD não têm body). Registramos sob a chave 'query' para deixar isso claro.
         if kwargs.get("params"):
-            req_payload["query"] = _mask_params(kwargs["params"])
+            req_payload["query"] = _mask_params(kwargs["params"]) if mask else kwargs["params"]
         # Corpo real da requisição (json/data) — normalmente só em POST/PUT/PATCH.
         body = kwargs.get("json")
         if body is None and kwargs.get("data") is not None:
             body = kwargs["data"]
         if body is not None:
             try:
-                req_payload["body"] = _mask_body(body)
+                req_payload["body"] = _mask_body(body) if mask else body
             except Exception:  # noqa: BLE001
                 req_payload["body"] = str(body)[:_MAX_BODY]
 
@@ -216,7 +218,10 @@ class ExternalClient:
             try:
                 if "application/json" in ctype:
                     data = resp.json()
-                    resp_payload = _mask_body(data) if isinstance(data, (dict, list)) else {"_": data}
+                    if not isinstance(data, (dict, list)):
+                        resp_payload = {"_": data}
+                    else:
+                        resp_payload = _mask_body(data) if mask else data
                 elif any(t in ctype for t in ("text/", "xml", "x-www-form-urlencoded")):
                     resp_payload = {"_text": resp.text[:_MAX_BODY]}
                 else:
@@ -230,9 +235,9 @@ class ExternalClient:
             async with AsyncSessionLocal() as db:
                 db.add(ExternalApiCall(
                     provider=self.provider, context=context or None,
-                    method=method, url=_mask_url(url), remote_ip=remote_ip,
+                    method=method, url=_mask_url(url) if mask else url, remote_ip=remote_ip,
                     status_code=status, duration_ms=duration_ms,
-                    request_headers=_mask_headers(headers),
+                    request_headers=_mask_headers(headers) if mask else dict(headers or {}),
                     request_payload=req_payload or None,
                     response_payload=resp_payload,
                     error=error or None,
