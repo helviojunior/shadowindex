@@ -1689,6 +1689,59 @@ async def set_repo_favorite(guid: str, req: _FavoriteRequest, db=Depends(get_db)
     return {"success": True, "favorite": repo.favorite}
 
 
+class _TokenTestRequest(BaseModel):
+    token: str
+
+
+@router.post("/test-token")
+async def test_github_token(req: _TokenTestRequest):
+    """Testa o acesso de um GitHub PAT vazado contra a API do GitHub (security
+    testing: confirma se o token ainda é válido e o que ele consegue acessar).
+    Faz uma chamada GET /user autenticada via ExternalClient (auditada; o token
+    vai mascarado no log). Não persiste o token."""
+    token = (req.token or "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Token vazio")
+    import external_http
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        async with external_http.ExternalClient("github", verify=False, context="token-test") as client:
+            resp = await client.get("https://api.github.com/user", headers=headers)
+    except Exception as e:  # noqa: BLE001
+        return {"valid": False, "error": str(e)[:200]}
+
+    rate_limit = {
+        "limit": resp.headers.get("x-ratelimit-limit"),
+        "remaining": resp.headers.get("x-ratelimit-remaining"),
+    }
+    if resp.status_code == 200:
+        try:
+            data = resp.json()
+        except Exception:  # noqa: BLE001
+            data = {}
+        # x-oauth-scopes só vem em tokens CLÁSSICOS; fine-grained não expõe escopos aqui.
+        scopes_hdr = resp.headers.get("x-oauth-scopes")
+        return {
+            "valid": True,
+            "login": data.get("login"),
+            "name": data.get("name"),
+            "account_type": data.get("type"),
+            "scopes": [s.strip() for s in scopes_hdr.split(",") if s.strip()] if scopes_hdr else [],
+            "fine_grained": token.startswith("github_pat_"),
+            "rate_limit": rate_limit,
+        }
+    msg = None
+    try:
+        msg = resp.json().get("message")
+    except Exception:  # noqa: BLE001
+        msg = None
+    return {"valid": False, "status": resp.status_code, "error": msg or f"HTTP {resp.status_code}"}
+
+
 # --------------------------------------------------------------------------
 # Clone jobs
 # --------------------------------------------------------------------------

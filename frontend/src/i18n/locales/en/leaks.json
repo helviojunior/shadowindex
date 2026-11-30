@@ -126,5 +126,18 @@
     "created": "Credential '{{name}}' created — opening editor",
     "exists": "A credential with this secret already exists: '{{name}}'",
     "error": "Failed to create credential"
+  },
+  "tokenTest": {
+    "button": "Test access",
+    "valid": "Token VALID — access confirmed",
+    "invalid": "Invalid or revoked token",
+    "account": "Account",
+    "type": "Type",
+    "fineGrained": "Fine-grained PAT",
+    "classic": "Classic PAT",
+    "scopes": "Scopes",
+    "scopesHidden": "not exposed (fine-grained)",
+    "rate": "Rate limit",
+    "error": "Failed to test the token"
   }
 }

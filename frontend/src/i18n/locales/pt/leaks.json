@@ -126,5 +126,18 @@
     "created": "Credencial '{{name}}' criada — abrindo edição",
     "exists": "Já existe uma credencial com esse segredo: '{{name}}'",
     "error": "Falha ao criar credencial"
+  },
+  "tokenTest": {
+    "button": "Testar acesso",
+    "valid": "Token VÁLIDO — acesso confirmado",
+    "invalid": "Token inválido ou revogado",
+    "account": "Conta",
+    "type": "Tipo",
+    "fineGrained": "Fine-grained PAT",
+    "classic": "PAT clássico",
+    "scopes": "Escopos",
+    "scopesHidden": "não expostos (fine-grained)",
+    "rate": "Rate limit",
+    "error": "Falha ao testar o token"
   }
 }

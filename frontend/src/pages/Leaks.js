@@ -110,6 +110,8 @@ const Leaks = () => {
   const [selectedFinding, setSelectedFinding] = useState(null);
   const [creatingCred, setCreatingCred] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [testingToken, setTestingToken] = useState(false);
+  const [tokenTest, setTokenTest] = useState(null); // resultado do teste de acesso do PAT
 
   // State para GitLeaks Jobs
   const [gitleaksStatus, setGitleaksStatus] = useState({ available: false, version: null });
@@ -519,6 +521,27 @@ const Leaks = () => {
       setCreatingCred(false);
     }
   };
+
+  // Detecta um GitHub PAT (fine-grained github_pat_ ou clássico ghp_/gho_/...).
+  const isGithubToken = (secret) =>
+    typeof secret === 'string' && /^(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/.test(secret.trim());
+
+  // Testa o acesso do PAT vazado contra a API do GitHub (security testing).
+  const testGithubToken = async (secret) => {
+    setTestingToken(true);
+    setTokenTest(null);
+    try {
+      const res = await axios.post(`${BACKEND_URL}/api/git/test-token`, { token: (secret || '').trim() });
+      setTokenTest(res.data);
+    } catch (e) {
+      setTokenTest({ valid: false, error: e.response?.data?.detail || t('tokenTest.error') });
+    } finally {
+      setTestingToken(false);
+    }
+  };
+
+  // Reseta o resultado do teste ao abrir/trocar/fechar o modal.
+  useEffect(() => { setTokenTest(null); setTestingToken(false); }, [selectedFinding]);
 
   // Lista de regras disponíveis (extraída dos findings carregados)
   const availableRules = useMemo(() => {
@@ -1521,6 +1544,61 @@ const Leaks = () => {
                       {creatingCred ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Key className="w-4 h-4 mr-2" />}
                       {t('credFromLeak.button')}
                     </Button>
+
+                    {/* Testar acesso: só para GitHub PAT */}
+                    {isGithubToken(selectedFinding.Secret) && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full mt-2 border-amber-500/40 text-amber-400 hover:text-amber-300"
+                          disabled={testingToken}
+                          onClick={() => testGithubToken(selectedFinding.Secret)}
+                          data-testid="test-github-token"
+                        >
+                          {testingToken ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
+                          {t('tokenTest.button')}
+                        </Button>
+
+                        {tokenTest && (
+                          tokenTest.valid ? (
+                            <div className="mt-2 rounded-md border border-green-500/40 bg-green-500/10 p-3 text-sm space-y-1">
+                              <div className="flex items-center gap-2 font-semibold text-green-400">
+                                <CheckCircle className="w-4 h-4" /> {t('tokenTest.valid')}
+                              </div>
+                              {tokenTest.login && (
+                                <div><span className="text-muted-foreground">{t('tokenTest.account')}:</span>{' '}
+                                  <span className="font-mono text-foreground">{tokenTest.login}</span>
+                                  {tokenTest.name ? ` (${tokenTest.name})` : ''}
+                                </div>
+                              )}
+                              <div><span className="text-muted-foreground">{t('tokenTest.type')}:</span>{' '}
+                                {tokenTest.fine_grained ? t('tokenTest.fineGrained') : t('tokenTest.classic')}
+                              </div>
+                              <div><span className="text-muted-foreground">{t('tokenTest.scopes')}:</span>{' '}
+                                {tokenTest.scopes && tokenTest.scopes.length > 0
+                                  ? <span className="font-mono text-xs">{tokenTest.scopes.join(', ')}</span>
+                                  : <span className="text-muted-foreground">{t('tokenTest.scopesHidden')}</span>}
+                              </div>
+                              {tokenTest.rate_limit?.remaining != null && (
+                                <div className="text-xs text-muted-foreground">
+                                  {t('tokenTest.rate')}: {tokenTest.rate_limit.remaining}/{tokenTest.rate_limit.limit}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="mt-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
+                              <div className="flex items-center gap-2 font-semibold text-red-400">
+                                <ShieldOff className="w-4 h-4" /> {t('tokenTest.invalid')}
+                              </div>
+                              <div className="text-xs text-muted-foreground mt-1">
+                                {tokenTest.status ? `HTTP ${tokenTest.status} · ` : ''}{tokenTest.error || t('tokenTest.error')}
+                              </div>
+                            </div>
+                          )
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
 
