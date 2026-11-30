@@ -206,6 +206,16 @@ export default function Github() {
     }
   };
 
+  // Abre o resultado da busca de conteúdo em NOVA ABA, já com o arquivo aberto no
+  // commit correto (mesmo deep-link usado pela tela de Leaks).
+  const openContentHit = (h) => {
+    const params = new URLSearchParams();
+    if (h.rel_path) params.set('file', h.rel_path);
+    if (h.commit_hash) params.set('commit', h.commit_hash);
+    const qs = params.toString();
+    window.open(`/git/${h.repo_guid}${qs ? `?${qs}` : ''}`, '_blank', 'noopener');
+  };
+
   // Tenta clonar novamente um repositório com falha (preserva modo/proxy no backend).
   const retryRepo = async (guid) => {
     setRetryBusy(guid);
@@ -349,10 +359,11 @@ export default function Github() {
                 <p className="text-sm text-muted-foreground">{t('search.contentEmpty')}</p>
               ) : contentHits.map((h, i) => (
                 <div key={i} className="border rounded-md p-3 text-sm cursor-pointer hover:bg-muted/50"
-                     onClick={() => navigate(`/git/${h.repo_guid}`)}>
+                     onClick={() => openContentHit(h)}>
                   <div className="font-medium flex items-center gap-2">
                     <span className="text-blue-500">{h.repo_full_name}</span>
                     <span className="text-muted-foreground font-mono text-xs">{h.rel_path}</span>
+                    <ExternalLink className="w-3 h-3 text-muted-foreground flex-shrink-0" />
                   </div>
                   {(h.highlights || []).map((hl, j) => (
                     <div key={j} className="text-xs font-mono text-muted-foreground mt-1"
