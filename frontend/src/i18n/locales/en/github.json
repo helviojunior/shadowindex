@@ -63,6 +63,11 @@
     "failed": "Failed",
     "not_cloned": "Not cloned"
   },
+  "favorite": {
+    "add": "Mark as favorite",
+    "remove": "Unmark favorite",
+    "error": "Failed to update favorite"
+  },
   "delete": {
     "action": "Delete repository",
     "title": "Delete repository",

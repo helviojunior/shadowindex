@@ -123,6 +123,7 @@ def _repo_dict(r: GitRepo) -> Dict[str, Any]:
         "default_branch": r.default_branch,
         "stars": r.stars,
         "forks": r.forks,
+        "favorite": bool(getattr(r, "favorite", False)),
         "language": r.language,
         "topics": r.topics or [],
         "size_kb": r.size_kb,
@@ -501,8 +502,13 @@ async def list_repos(
     }
     col = _SORT_COLS.get(sort, GitRepo.updated_at)
     direction = asc if (order or "").lower() == "asc" else desc
-    # NULLs sempre por último; desempate estável por updated_at desc.
-    stmt = stmt.order_by(nullslast(direction(col)), desc(GitRepo.updated_at))
+    # Favoritos SEMPRE primeiro; depois a coluna escolhida (NULLs por último) e,
+    # como desempate estável, updated_at desc.
+    stmt = stmt.order_by(
+        desc(GitRepo.favorite),
+        nullslast(direction(col)),
+        desc(GitRepo.updated_at),
+    )
 
     stmt = stmt.limit(limit).offset(offset)
     repos = (await db.execute(stmt)).scalars().all()
@@ -1666,6 +1672,21 @@ async def request_delete_repo(guid: str, req: _DeleteRequest, db=Depends(get_db)
     repo.deletion_error = None
     await db.commit()
     return {"success": True, "deletion_state": "pending"}
+
+
+class _FavoriteRequest(BaseModel):
+    favorite: bool = True
+
+
+@router.post("/repos/{guid}/favorite")
+async def set_repo_favorite(guid: str, req: _FavoriteRequest, db=Depends(get_db)):
+    """Marca/desmarca o repositório como favorito (favoritos vêm primeiro na lista)."""
+    repo = (await db.execute(select(GitRepo).where(GitRepo.guid == guid))).scalar_one_or_none()
+    if not repo:
+        raise HTTPException(status_code=404, detail="Repositório não encontrado")
+    repo.favorite = bool(req.favorite)
+    await db.commit()
+    return {"success": True, "favorite": repo.favorite}
 
 
 # --------------------------------------------------------------------------

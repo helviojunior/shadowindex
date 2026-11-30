@@ -176,6 +176,20 @@ export default function Github() {
     }
   };
 
+  // Favorito: marca/desmarca e recarrega (favoritos vêm primeiro — ordenação no backend).
+  const toggleFavorite = async (repo) => {
+    const next = !repo.favorite;
+    // otimista: reflete já na lista
+    setRepos(rs => rs.map(x => x.guid === repo.guid ? { ...x, favorite: next } : x));
+    try {
+      await axios.post(`${API}/git/repos/${repo.guid}/favorite`, { favorite: next });
+      loadRepos();
+    } catch (e) {
+      setRepos(rs => rs.map(x => x.guid === repo.guid ? { ...x, favorite: repo.favorite } : x));
+      toast.error(t('favorite.error'));
+    }
+  };
+
   const runContentSearch = async () => {
     const term = contentQ.trim();
     if (!term) return;
@@ -415,6 +429,13 @@ export default function Github() {
                           onClick={() => navigate(`/git/${r.guid}`)}>
                   <TableCell>
                     <div className="font-medium flex items-center gap-2">
+                      <button type="button"
+                        className="flex-shrink-0 text-muted-foreground hover:text-amber-400 transition-colors"
+                        title={t(r.favorite ? 'favorite.remove' : 'favorite.add')}
+                        onClick={(e) => { e.stopPropagation(); toggleFavorite(r); }}
+                        data-testid="git-fav-repo">
+                        <Star className={cn('w-4 h-4', r.favorite && 'fill-amber-400 text-amber-400')} />
+                      </button>
                       <OriginLogo repo={r} className="w-4 h-4 flex-shrink-0" />
                       <span>{r.full_name}</span>
                     </div>

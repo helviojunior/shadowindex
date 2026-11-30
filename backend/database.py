@@ -884,6 +884,7 @@ class GitRepo(Base):
     default_branch = Column(String, nullable=True)
     stars = Column(Integer, default=0)
     forks = Column(Integer, default=0)
+    favorite = Column(Boolean, default=False, index=True)  # marcado pelo operador; favoritos vêm primeiro
     language = Column(String, nullable=True)
     topics = Column(JSON, nullable=True)  # lista de tags/topics
     size_kb = Column(BigInteger, nullable=True)
@@ -1286,6 +1287,8 @@ async def apply_pending_migrations():
                 ("pipelines_state", "VARCHAR DEFAULT 'pending'"),
                 # Tamanho real em disco do clone (bytes)
                 ("clone_size_bytes", "BIGINT"),
+                # Favorito do operador (ordena primeiro na lista)
+                ("favorite", "BOOLEAN DEFAULT FALSE"),
                 # Exclusão assíncrona (cron)
                 ("deletion_state", "VARCHAR"),
                 ("deletion_requested_at", "TIMESTAMPTZ"),

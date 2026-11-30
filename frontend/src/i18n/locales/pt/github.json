@@ -63,6 +63,11 @@
     "failed": "Falha",
     "not_cloned": "Não clonado"
   },
+  "favorite": {
+    "add": "Marcar como favorito",
+    "remove": "Desmarcar favorito",
+    "error": "Falha ao atualizar favorito"
+  },
   "delete": {
     "action": "Excluir repositório",
     "title": "Excluir repositório",
