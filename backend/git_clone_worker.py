@@ -537,11 +537,17 @@ class GitCloneWorker:
                 )).scalar() or 0
                 if downloads_in_flight > 0:
                     stmt = stmt.where(GitCloneJob.force.is_(True))
-            # pós-processa na ordem em que ficaram prontos (mais antigo primeiro),
-            # priorizando os forçados.
+            # Ordem de PROCESSAMENTO (fase pós): override do operador (force/priority)
+            # e então 1) FAVORITOS primeiro, 2) MENORES primeiro (tamanho real do
+            # clone; cai p/ size_kb da API quando ainda não medido), 3) MAIS
+            # ATUALIZADOS (pushed_at desc), 4) created asc (desempate).
+            size_key = func.coalesce(GitRepo.clone_size_bytes, GitRepo.size_kb * 1024)
             stmt = stmt.order_by(
                 GitCloneJob.force.desc(),
                 GitCloneJob.priority.desc(),
+                nullslast(GitRepo.favorite.desc()),
+                nullslast(size_key.asc()),
+                nullslast(GitRepo.pushed_at.desc()),
                 GitCloneJob.created_at.asc(),
             )
         stmt = stmt.limit(slots)

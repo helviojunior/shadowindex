@@ -1776,12 +1776,17 @@ async def list_jobs(
             stmt = stmt.where(GitCloneJob.status == statuses[0])
         elif statuses:
             stmt = stmt.where(GitCloneJob.status.in_(statuses))
+    # Espelha a ordem de PROCESSAMENTO (fase pós) do worker: dentro de cada fila,
+    # override (force/priority) e então favoritos -> menores (tamanho real do clone,
+    # cai p/ size_kb) -> mais atualizados -> created.
+    size_key = func.coalesce(GitRepo.clone_size_bytes, GitRepo.size_kb * 1024)
     stmt = stmt.order_by(
         status_rank.asc(),
         GitCloneJob.force.desc(),
         GitCloneJob.priority.desc(),
+        nullslast(GitRepo.favorite.desc()),
+        nullslast(size_key.asc()),
         nullslast(GitRepo.pushed_at.desc()),
-        nullslast(GitRepo.size_kb.asc()),
         GitCloneJob.created_at.asc(),
     ).limit(limit).offset(offset)
     jobs = (await db.execute(stmt)).scalars().all()
