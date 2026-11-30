@@ -129,6 +129,18 @@ export default function GitCloneJobs() {
     return () => { isMounted.current = false; clearInterval(interval); };
   }, [loadJobs, loadStats]);
 
+  // Ao entrar/atualizar a tela: se a fila de Download está zerada e há itens na
+  // fila de Processamento, abre já na aba de Processamento. Só uma vez por
+  // montagem — depois disso o operador navega livre entre as abas.
+  const didAutoSwitch = useRef(false);
+  useEffect(() => {
+    if (didAutoSwitch.current || !stats) return;
+    didAutoSwitch.current = true;
+    const dl = (stats.pending ?? 0) + (stats.cloning ?? 0);
+    const proc = (stats.awaiting_processing ?? 0) + (stats.processing ?? 0);
+    if (dl === 0 && proc > 0) setActiveTab('processing');
+  }, [stats]);
+
   const act = async (fn, successMsg) => {
     try {
       await fn();
