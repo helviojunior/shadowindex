@@ -1678,14 +1678,18 @@ async def list_jobs(
     offset: int = 0,
     db=Depends(get_db_readonly),
 ):
-    # Ordena EXATAMENTE na ordem de processamento das duas filas:
-    #   rank de status (cloning -> pending -> cloned -> processing -> terminais),
-    #   depois priority desc, pushed_at desc (mais novo), size_kb asc (menor), created asc.
+    # Ordena EXATAMENTE na ordem de processamento das duas filas, com os itens
+    # EM ANDAMENTO no topo de cada fila:
+    #   Download:     cloning (rodando) -> pending (aguardando)
+    #   Processamento: processing (rodando) -> cloned (aguardando o gate)
+    #   -> terminais por último.
+    # Dentro do mesmo status, espelha a escolha do worker: force desc, priority
+    # desc, pushed_at desc (mais novo), size_kb asc (menor), created asc.
     status_rank = case(
         (GitCloneJob.status == "cloning", 0),
         (GitCloneJob.status == "pending", 1),
-        (GitCloneJob.status == "cloned", 2),
-        (GitCloneJob.status == "processing", 3),
+        (GitCloneJob.status == "processing", 2),
+        (GitCloneJob.status == "cloned", 3),
         else_=4,
     )
     stmt = select(GitCloneJob).outerjoin(GitRepo, GitRepo.id == GitCloneJob.repo_id)
@@ -1699,6 +1703,7 @@ async def list_jobs(
             stmt = stmt.where(GitCloneJob.status.in_(statuses))
     stmt = stmt.order_by(
         status_rank.asc(),
+        GitCloneJob.force.desc(),
         GitCloneJob.priority.desc(),
         nullslast(GitRepo.pushed_at.desc()),
         nullslast(GitRepo.size_kb.asc()),
