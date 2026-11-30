@@ -40,6 +40,7 @@
     "term": "Term",
     "type": "Type",
     "count": "Repositories",
+    "hits": "Hits",
     "status": "Status",
     "empty": "Run a search to see results here.",
     "ok": "ok",

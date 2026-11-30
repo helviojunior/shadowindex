@@ -220,7 +220,28 @@ class AsyncGithubSearcher:
                 page += 1
         return list(found.values())
 
+    async def count_detailed(self, keyword: str, search_type: str = "repositories",
+                             exact: bool = False) -> Dict[str, int]:
+        """Retorna {'repos': <repos ÚNICOS>, 'hits': <total de ocorrências>}.
+
+        - repositories: cada resultado já é um repo, então repos == hits == total_count
+          (uma chamada barata, page 1).
+        - code: a API retorna HITS (ocorrências; pode repetir o mesmo repo). Para os
+          repos únicos é preciso paginar e deduplicar por full_name; o total_count
+          (hits) vem na mesma paginação.
+        """
+        if search_type == "code":
+            repos, hits = await self._search_code_counted(keyword, exact=exact)
+            return {"repos": len(repos), "hits": hits}
+        hits = await self.count(keyword, "repositories", exact)
+        return {"repos": hits, "hits": hits}
+
     async def _search_code(self, keyword, exact=False):
+        repos, _ = await self._search_code_counted(keyword, exact=exact)
+        return repos
+
+    async def _search_code_counted(self, keyword, exact=False):
+        """Pagina a busca de código e retorna (repos únicos, total_count/hits)."""
         found: Dict[str, Any] = {}
         url = f"{API_URL}/search/code"
         page = 1
@@ -242,4 +263,4 @@ class AsyncGithubSearcher:
                 if page * PER_PAGE >= total_count or page * PER_PAGE >= self.max_results:
                     break
                 page += 1
-        return list(found.values())
+        return list(found.values()), (total_count or 0)

@@ -323,6 +323,7 @@ export default function GithubSearch() {
                   <TableHead>{t('results.term')}</TableHead>
                   <TableHead>{t('results.type')}</TableHead>
                   <TableHead className="text-right">{t('results.count')}</TableHead>
+                  <TableHead className="text-right">{t('results.hits')}</TableHead>
                   <TableHead>{t('results.status')}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -343,7 +344,8 @@ export default function GithubSearch() {
                       <TableCell>
                         <Badge variant="outline">{t(`types.${r.type}`)}</Badge>
                       </TableCell>
-                      <TableCell className="text-right font-mono">{r.count}</TableCell>
+                      <TableCell className="text-right font-mono">{r.repos ?? r.count}</TableCell>
+                      <TableCell className="text-right font-mono text-muted-foreground">{r.hits ?? r.repos ?? r.count}</TableCell>
                       <TableCell>
                         {r.status === 'ok' ? (
                           <Badge variant="outline" className="gap-1 bg-green-500/20 text-green-500 border-green-500/50">

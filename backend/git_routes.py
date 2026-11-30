@@ -220,15 +220,19 @@ async def search_count(req: SearchCountRequest, db=Depends(get_db_readonly)):
         for stype in types:
             row = {"term": term, "type": stype, "exact": req.exact}
             try:
-                count = await searcher.count(term, search_type=stype, exact=req.exact)
-                row["count"] = count
+                detail = await searcher.count_detailed(term, search_type=stype, exact=req.exact)
+                # 'count' = repos ÚNICOS (coluna Repositórios / base da seleção);
+                # 'hits' = total de ocorrências (na busca de código, > repos).
+                row["repos"] = detail["repos"]
+                row["hits"] = detail["hits"]
+                row["count"] = detail["repos"]
                 row["status"] = "ok"
             except GithubSearchError as e:
-                row["count"] = 0
+                row["repos"] = row["hits"] = row["count"] = 0
                 row["status"] = "error"
                 row["error"] = e.message
             except Exception as e:  # noqa: BLE001
-                row["count"] = 0
+                row["repos"] = row["hits"] = row["count"] = 0
                 row["status"] = "error"
                 row["error"] = str(e)[:200]
             results.append(row)

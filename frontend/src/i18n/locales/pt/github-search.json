@@ -40,6 +40,7 @@
     "term": "Termo",
     "type": "Tipo",
     "count": "Repositórios",
+    "hits": "Hits",
     "status": "Status",
     "empty": "Faça uma busca para ver os resultados aqui.",
     "ok": "ok",
