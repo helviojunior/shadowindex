@@ -52,25 +52,40 @@ the **[Project Wiki »](https://github.com/helviojunior/shadowindex/wiki)**.
 
 ## 🚀 Getting Started (Docker)
 
+ShadowIndex runs from **pre-built images published on Docker Hub**
+(`m4v3r1ckbr/shadowindex-backend` and `m4v3r1ckbr/shadowindex-nginx`), so there
+is **no need to clone the repository** — just download the compose file and its
+config into a working directory and start the stack:
+
+```bash
+mkdir -p shadowindex && cd shadowindex
+
+BASE="https://raw.githubusercontent.com/helviojunior/shadowindex/main"
+curl -fsSLO "$BASE/docker-compose.yml"   # stack (pre-built Docker Hub images)
+curl -fsSLO "$BASE/.env"                 # COMPOSE_PROJECT_NAME, WEB_PORT, APP_VERSION
+curl -fsSLO "$BASE/tika-config.xml"      # OCR (Apache Tika) config
+
+docker compose up -d
+```
+
+- Web UI: `http://localhost:3000` (change the published port with `WEB_PORT` in `.env`)
+- `docker compose up -d` pulls the images from Docker Hub (tag `latest` by
+  default; pin a specific release with `APP_VERSION` in `.env`).
+
+Update to a newer release later with:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+### Build from source (development)
+
+To build the images locally instead of pulling them (hot reload, local changes),
+clone the repo and use the development compose file:
+
 ```bash
 git clone https://github.com/helviojunior/shadowindex.git
 cd shadowindex
-docker compose up -d --build
-```
-
-- Web UI: `http://localhost:3000`
-- Backend API: `http://localhost:9090`
-
-To expose the backend on another host, set `REACT_APP_BACKEND_URL` at build time
-(it is injected into the React build):
-
-```bash
-REACT_APP_BACKEND_URL=http://YOUR_IP:9090 docker compose up -d --build --force-recreate
-```
-
-For a development stack with hot reload and a SOAP mock server:
-
-```bash
 docker compose -f docker-compose.dev.yml up -d --build
 ```
 
