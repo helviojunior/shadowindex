@@ -91,9 +91,12 @@ services:
       - shadowindex-net
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    # Imagem publicada no Docker Hub pelo workflow de release
+    # (.github/workflows/docker-publish.yml). A versão é embutida na imagem
+    # (backend/VERSION copiado no build, lido em runtime por version.py); a tag
+    # é escolhida por APP_VERSION (definido no .env), caindo para "latest".
+    # Para buildar localmente use docker-compose.dev.yml.
+    image: m4v3r1ckbr/shadowindex-backend:${APP_VERSION:-latest}
     container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-backend
     restart: unless-stopped
     extra_hosts:
@@ -119,11 +122,12 @@ services:
       - shadowindex-net
 
   nginx:
-    build:
-      context: .
-      dockerfile: nginx/Dockerfile
-      args:
-        REACT_APP_BACKEND_URL: ""
+    # Imagem publicada no Docker Hub pelo workflow de release
+    # (.github/workflows/docker-publish.yml). Já embute o build do frontend
+    # (nginx/Dockerfile, stage builder). A tag é escolhida por APP_VERSION
+    # (definido no .env), caindo para "latest". Para buildar localmente use
+    # docker-compose.dev.yml.
+    image: m4v3r1ckbr/shadowindex-nginx:${APP_VERSION:-latest}
     container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-nginx
     restart: unless-stopped
     ports:

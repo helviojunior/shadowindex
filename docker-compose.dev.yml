@@ -1,24 +1,21 @@
-# Docker-compose for development/testing
-# Includes SOAP mock server, Tika for OCR, and PostgreSQL
-
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-postgres-dev
+    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-postgres
     restart: unless-stopped
     environment:
       TZ: "America/Sao_Paulo"
       POSTGRES_USER: shadowindex
       POSTGRES_PASSWORD: shadowindex
       POSTGRES_DB: shadowindex
-      # PGDATA em subdir do mount: faz o bind-mount funcionar no Linux e no
-      # Docker Desktop macOS/Windows (ver docker-compose.yml).
+      # PGDATA aponta para um SUBdiretório do bind-mount. O check de ownership do
+      # Postgres recai sobre esse subdir (criado dentro do container, dono correto),
+      # o que faz o bind-mount funcionar tanto no Linux quanto no Docker Desktop
+      # macOS/Windows (onde o mount raiz teria "wrong ownership" via virtiofs).
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
-      # Bind-mount no host (compartilhado com docker-compose.yml — não rode os dois juntos).
+      # Bind-mount no host (dados ficam em ./shadowindex_data/postgres/pgdata).
       - ./shadowindex_data/postgres:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U shadowindex -d shadowindex"]
       interval: 5s
@@ -29,10 +26,12 @@ services:
 
   tika:
     image: apache/tika:latest-full
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-tika-dev
+    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-tika
     restart: unless-stopped
     environment:
       TZ: "America/Sao_Paulo"
+    volumes:
+      - ./tika-config.xml:/tika-config.xml:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9998/tika >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -42,22 +41,13 @@ services:
     networks:
       - shadowindex-net
 
-  soap-mock:
-    build:
-      context: ./backend/soap_mock
-      dockerfile: Dockerfile
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-soap-mock-dev
-    restart: unless-stopped
-    environment:
-      TZ: "America/Sao_Paulo"
-    ports:
-      - "9999:9999"
-    networks:
-      - shadowindex-net
-
+  # Prepara o host p/ o OpenSearch (roda uma vez e sai; o opensearch espera):
+  #  1) vm.max_map_count>=262144 (bootstrap check obrigatório no Linux) — precisa
+  #     de privileged p/ escrever o sysctl do host; '|| true' não quebra no macOS;
+  #  2) ownership do bind-mount p/ uid 1000 (o opensearch não faz chown sozinho).
   opensearch-init:
     image: busybox:1.36
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-opensearch-init-dev
+    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-opensearch-init
     privileged: true
     command: ["sh", "-c", "sysctl -w vm.max_map_count=262144 || true; mkdir -p /data && chown -R 1000:1000 /data"]
     volumes:
@@ -67,7 +57,7 @@ services:
 
   opensearch:
     image: opensearchproject/opensearch:2.17.1
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-opensearch-dev
+    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-opensearch
     restart: unless-stopped
     depends_on:
       opensearch-init:
@@ -77,6 +67,8 @@ services:
       discovery.type: single-node
       DISABLE_SECURITY_PLUGIN: "true"
       DISABLE_INSTALL_DEMO_CONFIG: "true"
+      # memory_lock desligado: evita o bootstrap check de memlock (que falha em
+      # hosts sem ulimit de memlock). Trade-off de perf desprezível p/ single-node.
       bootstrap.memory_lock: "false"
       OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
     ulimits:
@@ -87,10 +79,8 @@ services:
         soft: 65536
         hard: 65536
     volumes:
-      # Bind-mount no host; ownership ajustado pelo serviço opensearch-init.
+      # Bind-mount no host. O ownership é ajustado pelo serviço opensearch-init.
       - ./shadowindex_data/opensearch:/usr/share/opensearch/data
-    ports:
-      - "9200:9200"
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health || exit 1"]
       interval: 10s
@@ -104,10 +94,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-backend-dev
+    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-backend
     restart: unless-stopped
-    ports:
-      - "9090:8001"
     extra_hosts:
       - "proxy.local:host-gateway"
     volumes:
@@ -117,10 +105,9 @@ services:
       CORS_ORIGINS: "*"
       TIKA_SERVER_URL: "http://tika:9998"
       OPENSEARCH_URL: "http://opensearch:9200"
-      SOAP_MOCK_URL: "http://soap-mock:9999/Test.asmx"
       # PostgreSQL - Comentar para usar SQLite
       POSTGRES_URL: "postgresql://shadowindex:shadowindex@postgres:5432/shadowindex"
-    command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+    command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8001"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -128,25 +115,21 @@ services:
         condition: service_healthy
       opensearch:
         condition: service_healthy
-      soap-mock:
-        condition: service_started
     networks:
       - shadowindex-net
 
-  frontend:
+  nginx:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: nginx/Dockerfile
       args:
-        REACT_APP_BACKEND_URL: "${REACT_APP_BACKEND_URL:-http://localhost:9090}"
-    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-frontend-dev
+        REACT_APP_BACKEND_URL: ""
+    container_name: ${COMPOSE_PROJECT_NAME:-shadowindex}-nginx
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${WEB_PORT:-3000}:80"
     environment:
       TZ: "America/Sao_Paulo"
-      # Variável também em runtime (para yarn start)
-      REACT_APP_BACKEND_URL: "${REACT_APP_BACKEND_URL:-http://localhost:9090}"
     depends_on:
       - backend
     networks:
