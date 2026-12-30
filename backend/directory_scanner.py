@@ -791,6 +791,19 @@ class DirectoryScanner:
             print(f"=== SCANNER ERROR starting GitLeaks: {e} ===", flush=True)
             logger.error(f"Error starting GitLeaks after critical scan: {e}")
     
+    async def _git_autodump_enabled(self, db: AsyncSession) -> bool:
+        """Lê a setting git_server_dump_auto (default True): dump automático de .git
+        encontrado no crawl. Desligue com '0'/'false' para não enfileirar sozinho."""
+        from database import AppSettings
+        try:
+            res = await db.execute(select(AppSettings).where(AppSettings.key == 'git_server_dump_auto'))
+            s = res.scalar_one_or_none()
+            if s and s.value is not None:
+                return str(s.value).strip().lower() not in ('0', 'false', 'no', 'off')
+        except Exception:
+            pass
+        return True
+
     async def _scan_directory(self, db: AsyncSession, scan_job: ScanJob):
         """Escaneia um diretório e adiciona arquivos à fila"""
         from database import Server, ServerItem, DownloadJob, AppSettings
@@ -893,6 +906,27 @@ class DirectoryScanner:
                 item_full_path = item.full_path or f"{full_path}\\{item_name}"
                 
                 if item_type == 'Directory':
+                    # Estrutura de repositório Git: ao encontrar uma pasta ".git",
+                    # baixa o diretório INTEIRO (incondicional) via plugin e registra
+                    # como repo git para ser tratado/indexado pelo módulo GIT. Não
+                    # entra no .git como scan normal (o dump cuida do download).
+                    if item_name == '.git':
+                        try:
+                            if await self._git_autodump_enabled(db):
+                                from git_server_dump import enqueue_server_git_dump
+                                await enqueue_server_git_dump(
+                                    db, server, item_full_path, share_name=scan_job.share_name
+                                )
+                                print(f"=== SCANNER: .git encontrado, dump enfileirado: {item_full_path} ===", flush=True)
+                                logger.info(f"Git .git directory found, dump queued: {item_full_path}")
+                        except Exception as e:
+                            logger.error(f"Error enqueuing git dump for {item_full_path}: {e}")
+                            try:
+                                await db.rollback()
+                            except Exception:
+                                pass
+                        continue
+
                     # Para Critical Search, verificar se é diretório de logs
                     if scan_job.critical_only:
                         if is_log_directory(item_name, items, critical_config):

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from .base import BasePlugin, PluginConfig
 from .soap_api import SoapApiPlugin
 from .direct_interaction import DirectInteractionPlugin
+from .s3_interaction import S3InteractionPlugin
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 PLUGIN_REGISTRY: Dict[str, Type[BasePlugin]] = {
     "soap_api": SoapApiPlugin,
     "direct_interaction": DirectInteractionPlugin,
+    "s3": S3InteractionPlugin,
 }
 
 
@@ -401,7 +403,53 @@ async def get_plugin_for_server(db: AsyncSession, server_or_id) -> BasePlugin:
                 await mark_credential_verified(session, cred_id, context="SMB/Direct Interaction")
         
         plugin.set_on_auth_success_callback(on_auth_success)
-    
+
+    # For S3 plugin, load and set the aws credential
+    if plugin_type == "s3":
+        credential_id = plugin_config.get("credential_id")
+
+        if not credential_id:
+            raise CredentialNotSetException(
+                operation="S3",
+                plugin_name="Amazon S3",
+                message="Credencial não configurada. Configure uma credencial 'aws' na instância do plugin."
+            )
+
+        result = await db.execute(
+            select(Credential).where(Credential.id == credential_id)
+        )
+        credential = result.scalar_one_or_none()
+
+        if not credential:
+            raise CredentialNotSetException(
+                operation="S3",
+                plugin_name="Amazon S3",
+                message=f"Credencial ID {credential_id} não encontrada. Configure uma credencial válida."
+            )
+
+        if credential.credential_type != "aws":
+            raise CredentialNotSetException(
+                operation="S3",
+                plugin_name="Amazon S3",
+                message="Apenas credenciais do tipo 'AWS' são suportadas para S3."
+            )
+
+        plugin.set_credential({
+            "id": credential.id,
+            "credential_type": "aws",
+            "aws_access_key_id": credential.aws_access_key_id,
+            "aws_secret_access_key": credential.aws_secret_access_key,
+        }, credential_id=credential.id)
+
+        from credential_verification import mark_credential_verified
+
+        async def on_auth_success_s3(cred_id):
+            from database import AsyncSessionLocal
+            async with AsyncSessionLocal() as session:
+                await mark_credential_verified(session, cred_id, context="S3")
+
+        plugin.set_on_auth_success_callback(on_auth_success_s3)
+
     return plugin
 
 
@@ -495,6 +543,40 @@ async def get_plugin_for_instance(db: AsyncSession, plugin_instance_id: int) -> 
                         await mark_credential_verified(session, cred_id, context="SMB/Direct Interaction")
 
                 plugin.set_on_auth_success_callback(on_auth_success)
+
+    # For S3 plugin, load and set the aws credential
+    if plugin_type == "s3":
+        credential_id = plugin_config.get("credential_id")
+
+        if credential_id:
+            cred_result = await db.execute(
+                select(Credential).where(Credential.id == credential_id)
+            )
+            credential = cred_result.scalar_one_or_none()
+
+            if credential:
+                if credential.credential_type != "aws":
+                    raise CredentialNotSetException(
+                        operation="S3",
+                        plugin_name=instance.name,
+                        message="Apenas credenciais do tipo 'AWS' são suportadas para S3."
+                    )
+
+                plugin.set_credential({
+                    "id": credential.id,
+                    "credential_type": "aws",
+                    "aws_access_key_id": credential.aws_access_key_id,
+                    "aws_secret_access_key": credential.aws_secret_access_key,
+                }, credential_id=credential.id)
+
+                from credential_verification import mark_credential_verified
+
+                async def on_auth_success_s3(cred_id):
+                    from database import AsyncSessionLocal
+                    async with AsyncSessionLocal() as session:
+                        await mark_credential_verified(session, cred_id, context="S3")
+
+                plugin.set_on_auth_success_callback(on_auth_success_s3)
 
     return plugin
 

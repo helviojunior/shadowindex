@@ -222,7 +222,7 @@ api_router = APIRouter(prefix="/api")
 
 # Pydantic Models
 # Credential type enum
-CREDENTIAL_TYPES = ["user_password", "kerberos", "token", "ssh_key", "anonymous"]
+CREDENTIAL_TYPES = ["user_password", "kerberos", "token", "ssh_key", "anonymous", "aws"]
 
 class CredentialCreate(BaseModel):
     name: Optional[str] = None
@@ -242,12 +242,15 @@ class CredentialCreate(BaseModel):
     ssh_private_key: Optional[str] = None
     ssh_passphrase: Optional[str] = None
     ssh_public_key: Optional[str] = None
-    
+    # For aws type (Amazon S3 and compatibles)
+    aws_access_key_id: Optional[str] = None
+    aws_secret_access_key: Optional[str] = None
+
     @model_validator(mode='after')
     def validate_credential(self):
         if self.credential_type not in CREDENTIAL_TYPES:
             raise ValueError(f'Tipo de credencial inválido. Use: {", ".join(CREDENTIAL_TYPES)}')
-        
+
         if self.credential_type == "user_password":
             if not self.username:
                 raise ValueError('Usuário é obrigatório para credencial tipo user_password')
@@ -265,6 +268,9 @@ class CredentialCreate(BaseModel):
         elif self.credential_type == "anonymous":
             # Anonymous credential carries no secret - used for anonymous/null SMB sessions
             pass
+        elif self.credential_type == "aws":
+            if not self.aws_access_key_id or not self.aws_secret_access_key:
+                raise ValueError('Access Key ID e Secret Access Key são obrigatórios para credencial tipo aws')
         return self
 
 class CredentialUpdate(BaseModel):
@@ -281,6 +287,8 @@ class CredentialUpdate(BaseModel):
     ssh_private_key: Optional[str] = None
     ssh_passphrase: Optional[str] = None
     ssh_public_key: Optional[str] = None
+    aws_access_key_id: Optional[str] = None
+    aws_secret_access_key: Optional[str] = None
 
 class CredentialResponse(BaseModel):
     id: int
@@ -299,6 +307,9 @@ class CredentialResponse(BaseModel):
     ssh_private_key: Optional[str] = None
     ssh_passphrase: Optional[str] = None
     ssh_public_key: Optional[str] = None
+    aws_access_key_id: Optional[str] = None
+    aws_secret_access_key: Optional[str] = None
+    aws_account_info: Optional[str] = None  # JSON (string) com dados da conta coletados na verificação
     verified: bool = False
     last_verified_at: Optional[datetime] = None
     verification_error: Optional[str] = None
@@ -810,6 +821,172 @@ async def mark_credential_verified(
         "verified": db_credential.verified,
         "last_verified_at": db_credential.last_verified_at.isoformat() if db_credential.last_verified_at else None,
         "verification_error": db_credential.verification_error
+    }
+
+
+def _gather_aws_account_info(access_key: str, secret_key: str,
+                             endpoint_url: Optional[str] = None,
+                             region: Optional[str] = None,
+                             path_style: bool = False,
+                             verify_ssl: bool = True) -> dict:
+    """
+    Coleta o máximo de informações possível sobre a conta AWS atrelada à chave.
+
+    Executa chamadas independentes (STS, IAM, S3) e tolera falhas parciais —
+    serviços compatíveis (MinIO/etc.) normalmente só respondem a S3. Função
+    bloqueante (boto3); chame via run_in_executor.
+    """
+    import boto3
+    from botocore.config import Config as BotoConfig
+    from botocore.exceptions import ClientError, BotoCoreError
+
+    region = (region or "").strip() or "us-east-1"
+    endpoint_url = (endpoint_url or "").strip() or None
+
+    s3_config_kwargs = {"region_name": region, "signature_version": "s3v4"}
+    if path_style:
+        s3_config_kwargs["s3"] = {"addressing_style": "path"}
+
+    session = boto3.session.Session(
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        region_name=region,
+    )
+
+    info: dict = {
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "endpoint": endpoint_url or "AWS S3",
+        "region": region,
+        "errors": {},
+    }
+    reachable = False
+
+    # STS: identidade da conta (apenas AWS pública)
+    try:
+        sts = session.client("sts", verify=verify_ssl)
+        ident = sts.get_caller_identity()
+        info["account_id"] = ident.get("Account")
+        info["arn"] = ident.get("Arn")
+        info["user_id"] = ident.get("UserId")
+        reachable = True
+    except (ClientError, BotoCoreError, Exception) as e:
+        info["errors"]["sts"] = str(e)
+
+    # IAM: aliases da conta e dados do usuário (apenas AWS pública)
+    try:
+        iam = session.client("iam", verify=verify_ssl)
+        try:
+            aliases = iam.list_account_aliases().get("AccountAliases", [])
+            info["account_aliases"] = aliases
+            reachable = True
+        except (ClientError, BotoCoreError) as e:
+            info["errors"]["iam_aliases"] = str(e)
+        try:
+            user = iam.get_user().get("User", {})
+            if user:
+                info["iam_user"] = {
+                    "user_name": user.get("UserName"),
+                    "user_id": user.get("UserId"),
+                    "arn": user.get("Arn"),
+                    "create_date": user.get("CreateDate").isoformat() if user.get("CreateDate") else None,
+                }
+                reachable = True
+        except (ClientError, BotoCoreError) as e:
+            info["errors"]["iam_user"] = str(e)
+    except (ClientError, BotoCoreError, Exception) as e:
+        info["errors"]["iam"] = str(e)
+
+    # S3: lista de buckets (AWS e compatíveis)
+    try:
+        s3 = session.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            region_name=region,
+            verify=verify_ssl,
+            config=BotoConfig(**s3_config_kwargs),
+        )
+        resp = s3.list_buckets()
+        buckets = []
+        for b in resp.get("Buckets", []):
+            created = b.get("CreationDate")
+            buckets.append({
+                "name": b.get("Name"),
+                "creation_date": created.isoformat() if hasattr(created, "isoformat") else None,
+            })
+        info["buckets"] = buckets
+        info["bucket_count"] = len(buckets)
+        owner = resp.get("Owner") or {}
+        if owner:
+            info["owner"] = {"display_name": owner.get("DisplayName"), "id": owner.get("ID")}
+        reachable = True
+    except (ClientError, BotoCoreError, Exception) as e:
+        info["errors"]["s3"] = str(e)
+
+    info["reachable"] = reachable
+    return info
+
+
+@api_router.post("/credentials/{credential_id}/verify-aws")
+async def verify_aws_credential(
+    credential_id: int,
+    payload: Optional[dict] = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Verifica uma credencial AWS e coleta todas as informações possíveis da conta
+    (STS/IAM/S3), armazenando-as localmente (aws_account_info) para consulta
+    offline. Aceita no corpo, opcionalmente: endpoint_url, region, path_style,
+    verify_ssl (úteis para serviços S3-compatíveis).
+    """
+    result = await db.execute(select(Credential).where(Credential.id == credential_id))
+    db_credential = result.scalar_one_or_none()
+    if not db_credential:
+        raise HTTPException(status_code=404, detail="Credencial não encontrada")
+    if db_credential.credential_type != "aws":
+        raise HTTPException(status_code=400, detail="Esta operação só é válida para credenciais do tipo AWS")
+    if not db_credential.aws_access_key_id or not db_credential.aws_secret_access_key:
+        raise HTTPException(status_code=400, detail="Credencial AWS incompleta (Access Key ID / Secret Access Key)")
+
+    payload = payload or {}
+    import asyncio
+    loop = asyncio.get_event_loop()
+    try:
+        info = await loop.run_in_executor(
+            None,
+            lambda: _gather_aws_account_info(
+                db_credential.aws_access_key_id,
+                db_credential.aws_secret_access_key,
+                endpoint_url=payload.get("endpoint_url"),
+                region=payload.get("region"),
+                path_style=bool(payload.get("path_style", False)),
+                verify_ssl=payload.get("verify_ssl", True),
+            ),
+        )
+    except Exception as e:
+        logger.error(f"Erro ao verificar credencial AWS {credential_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao verificar credencial: {str(e)}")
+
+    success = bool(info.get("reachable"))
+    db_credential.aws_account_info = json.dumps(info, ensure_ascii=False)
+    db_credential.verified = success
+    db_credential.last_verified_at = datetime.now(timezone.utc)
+    if success:
+        db_credential.verification_error = None
+    else:
+        # Resumo do(s) erro(s) para exibição
+        errs = info.get("errors") or {}
+        db_credential.verification_error = "; ".join(f"{k}: {v}" for k, v in errs.items())[:500] or "Credencial inacessível"
+    db_credential.updated_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(db_credential)
+
+    return {
+        "id": db_credential.id,
+        "verified": db_credential.verified,
+        "last_verified_at": db_credential.last_verified_at.isoformat() if db_credential.last_verified_at else None,
+        "verification_error": db_credential.verification_error,
+        "account_info": info,
     }
 
 
@@ -1390,7 +1567,7 @@ async def get_plugin_instance(instance_id: int, db: AsyncSession = Depends(get_d
 async def create_plugin_instance(instance: PluginInstanceCreate, db: AsyncSession = Depends(get_db)):
     """Create a new plugin instance"""
     # Validate plugin type
-    valid_types = ["soap_api", "direct_interaction"]
+    valid_types = ["soap_api", "direct_interaction", "s3"]
     if instance.plugin_type not in valid_types:
         raise HTTPException(
             status_code=400, 
@@ -1514,6 +1691,21 @@ async def check_plugin_instance_health(instance_id: int, db: AsyncSession = Depe
                 }
 
         plugin = PluginFactory.create_plugin(instance.plugin_type, config, proxy_url)
+
+        # For S3 plugin, load and set the aws credential so the health check can connect
+        if instance.plugin_type == "s3":
+            cred_id = (config or {}).get("credential_id")
+            if cred_id:
+                cred_result = await db.execute(select(Credential).where(Credential.id == cred_id))
+                credential = cred_result.scalar_one_or_none()
+                if credential and credential.credential_type == "aws":
+                    plugin.set_credential({
+                        "id": credential.id,
+                        "credential_type": "aws",
+                        "aws_access_key_id": credential.aws_access_key_id,
+                        "aws_secret_access_key": credential.aws_secret_access_key,
+                    }, credential_id=credential.id)
+
         health = await plugin.health_check()
 
         # If health check passed and proxy was used, verify the proxy credential

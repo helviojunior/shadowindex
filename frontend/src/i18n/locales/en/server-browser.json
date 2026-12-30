@@ -57,7 +57,11 @@
     "copyLink": "Copy link",
     "viewHexDump": "View as HexDump",
     "reload": "Reload",
-    "sendToQueue": "Send to queue"
+    "sendToQueue": "Send to queue",
+    "gitDump": "Git Dump",
+    "gitDumpQueued": ".git dump queued",
+    "gitDumpAlready": "This .git was already queued/downloaded",
+    "gitDumpError": "Error queuing the .git dump"
   },
   "info": {
     "selectItem": "Select an item to see details",

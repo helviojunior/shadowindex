@@ -58,7 +58,7 @@ const ServerCard = ({ server, onServerClick }) => {
       {(server.plugin_instance_name || server.plugin_type) && (
         <Badge variant="outline" className="mt-2 text-[10px]">
           {server.plugin_instance_name ||
-            (server.plugin_type === 'direct_interaction' ? 'SMB' : server.plugin_type)}
+            (server.plugin_type === 'direct_interaction' ? 'SMB' : server.plugin_type === 's3' ? 'S3' : server.plugin_type)}
         </Badge>
       )}
     </div>
@@ -107,7 +107,7 @@ const ServerCardCompact = ({ server, onServerClick, colorClass = 'text-gray-500'
           {(server.plugin_instance_name || server.plugin_type) && (
             <span className="mt-1 text-[8px] text-muted-foreground/70 truncate w-full">
               {server.plugin_instance_name ||
-                (server.plugin_type === 'direct_interaction' ? 'SMB' : server.plugin_type)}
+                (server.plugin_type === 'direct_interaction' ? 'SMB' : server.plugin_type === 's3' ? 'S3' : server.plugin_type)}
             </span>
           )}
         </div>

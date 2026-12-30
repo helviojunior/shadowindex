@@ -145,6 +145,10 @@ class Credential(Base):
     ssh_private_key = Column(Text, nullable=True)
     ssh_passphrase = Column(String, nullable=True)
     ssh_public_key = Column(Text, nullable=True)
+    # For aws type (Amazon S3 and compatibles)
+    aws_access_key_id = Column(String, nullable=True)
+    aws_secret_access_key = Column(String, nullable=True)
+    aws_account_info = Column(Text, nullable=True)  # JSON com dados da conta coletados na verificação (offline)
     # Verification
     verified = Column(Boolean, default=False)
     last_verified_at = Column(DateTime(timezone=True), nullable=True)
@@ -890,8 +894,13 @@ class GitRepo(Base):
     size_kb = Column(BigInteger, nullable=True)
     pushed_at = Column(DateTime(timezone=True), nullable=True, index=True)  # último push no GitHub (prioridade do clone)
     is_private = Column(Boolean, default=False)
-    source = Column(String, default="github")  # github, gitlab, ...
+    source = Column(String, default="github")  # github, gitlab, ..., server-git (.git achado em servidor)
     discovered_via = Column(String, nullable=True)  # termo de busca que encontrou o repo
+    # Origem "server-git": .git localizado no crawl de um servidor (SMB/S3) e baixado
+    # como dump. Guardam o servidor e o caminho UNC do diretório .git (p/ dedup e exibição).
+    server_id = Column(Integer, nullable=True, index=True)
+    server_guid = Column(String, nullable=True, index=True)
+    server_path = Column(Text, nullable=True)  # caminho UNC do diretório .git no servidor
     search_type = Column(String, nullable=True)  # code, repositories
     # Pipeline
     clone_status = Column(String, default="pending")  # pending, cloning, cloned, failed
@@ -1003,7 +1012,8 @@ class GitCloneJob(Base):
     clone_auth = Column(String, default="anonymous")  # anonymous, authenticated
     credential_id = Column(Integer, ForeignKey("credentials.id", ondelete="SET NULL"), nullable=True)
     proxy_id = Column(Integer, nullable=True)  # ProxyServer p/ clone (None = sem proxy)
-    clone_mode = Column(String, default="clone")  # clone | dump (.git exposto na web)
+    clone_mode = Column(String, default="clone")  # clone | dump (.git exposto na web) | server_dump (.git num servidor SMB/S3)
+    server_id = Column(Integer, nullable=True)  # servidor de origem quando clone_mode='server_dump'
     # Tipo de tarefa: clone (padrão), pipelines (coletar logs/outputs de CI) ou
     # secrets (coletar variáveis/secrets de CI do projeto). Cada um tem seu fluxo.
     task_type = Column(String, default="clone")   # clone | pipelines | secrets
@@ -1179,6 +1189,23 @@ async def apply_pending_migrations():
                 ))
                 logger.info("Migration applied: kdc_host added to credentials")
 
+            # Credenciais AWS (S3): access key, secret key e cache de dados da conta
+            for col, coltype in (
+                ('aws_access_key_id', 'VARCHAR'),
+                ('aws_secret_access_key', 'VARCHAR'),
+                ('aws_account_info', 'TEXT'),
+            ):
+                result = await conn.execute(text(
+                    "SELECT column_name FROM information_schema.columns "
+                    f"WHERE table_name = 'credentials' AND column_name = '{col}'"
+                ))
+                if not result.fetchone():
+                    logger.info(f"Applying migration: adding {col} to credentials")
+                    await conn.execute(text(
+                        f"ALTER TABLE credentials ADD COLUMN {col} {coltype}"
+                    ))
+                    logger.info(f"Migration applied: {col} added to credentials")
+
             # AD Explorer: parent_dn em ad_objects (navegação incremental)
             result = await conn.execute(text(
                 "SELECT to_regclass('public.ad_objects')"
@@ -1339,6 +1366,12 @@ async def apply_pending_migrations():
                 ('heartbeat_at', 'TIMESTAMPTZ'),
                 ('attempts', 'INTEGER DEFAULT 0'),
                 ('force', 'BOOLEAN DEFAULT FALSE'),
+                ('server_id', 'INTEGER'),
+            ])
+            await _pg_add_cols('git_repos', [
+                ('server_id', 'INTEGER'),
+                ('server_guid', 'VARCHAR'),
+                ('server_path', 'TEXT'),
             ])
             await _pg_add_cols('git_repo_files', [
                 ("source", "VARCHAR DEFAULT 'repo'"),
@@ -1453,6 +1486,18 @@ async def apply_pending_migrations():
                     "ALTER TABLE credentials ADD COLUMN kdc_host VARCHAR"
                 ))
                 logger.info("Migration applied: kdc_host added to credentials")
+            # SQLite: credenciais AWS (S3)
+            for col, coltype in (
+                ('aws_access_key_id', 'VARCHAR'),
+                ('aws_secret_access_key', 'VARCHAR'),
+                ('aws_account_info', 'TEXT'),
+            ):
+                if col not in columns:
+                    logger.info(f"Applying migration: adding {col} to credentials")
+                    await conn.execute(text(
+                        f"ALTER TABLE credentials ADD COLUMN {col} {coltype}"
+                    ))
+                    logger.info(f"Migration applied: {col} added to credentials")
 
             # SQLite: Módulo GIT - colunas de vínculo em gitleaks_findings
             result = await conn.execute(text("PRAGMA table_info(gitleaks_findings)"))

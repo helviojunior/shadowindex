@@ -866,6 +866,17 @@ class GitCloneWorker:
                 return True, None
             return False, f"git dump: {err}"
 
+        # Modo SERVER_DUMP: baixa um .git encontrado num SERVIDOR (SMB/S3/etc.) pelo
+        # plugin do servidor e reconstrói a working tree, igual ao dump web.
+        if getattr(job, "clone_mode", "clone") == "server_dump":
+            max_files = await self._get_setting_int_zero(db, "git_server_dump_max_files", 0)
+            ok, err = await self._do_server_dump(db, job, repo, clone_dir, max_files)
+            if ok:
+                repo.local_path = repo.guid
+                repo.default_branch = repo.default_branch or await self._detect_branch(clone_dir)
+                return True, None
+            return False, f"git server-dump: {err}"
+
         full_name = repo.full_name
         # URL base: funciona p/ QUALQUER host (github, gitlab, bitbucket, self-hosted),
         # não só github.com. Prioriza o clone_url do repo / a URL do job.
@@ -950,6 +961,66 @@ class GitCloneWorker:
             return await git_dumper.dump_git(site_url, clone_dir, proxy_url, max_objects=max_objects)
         except Exception as e:  # noqa: BLE001
             return False, str(e)[:500]
+
+    async def _do_server_dump(self, db, job, repo, clone_dir, max_files=0) -> Tuple[bool, Optional[str]]:
+        """Baixa um diretório .git de um SERVIDOR (via plugin) e reconstrói a working
+        tree. Resultado é um repo git válido em clone_dir, indexável pelo pipeline
+        normal (gitleaks git + histórico). `max_files` (0 = ilimitado) limita o total
+        de arquivos baixados do .git."""
+        from database import Server
+        from plugins.factory import get_plugin_for_server
+        import git_dumper
+        import git_server_dump
+
+        git_path = repo.server_path or repo.clone_url or job.repo_url
+        server_id = getattr(job, "server_id", None) or getattr(repo, "server_id", None)
+        if not git_path:
+            return False, "caminho do .git ausente"
+        if not server_id:
+            return False, "servidor de origem ausente"
+
+        server = (await db.execute(
+            select(Server).where(Server.id == server_id)
+        )).scalar_one_or_none()
+        if not server:
+            return False, f"servidor ID {server_id} não encontrado"
+
+        try:
+            plugin = await get_plugin_for_server(db, server)
+        except Exception as e:  # noqa: BLE001
+            return False, f"plugin indisponível: {str(e)[:300]}"
+
+        dest_git_dir = os.path.join(clone_dir, ".git")
+        logger.info(f"[server-git] baixando {git_path} -> {dest_git_dir} (max_files={max_files})")
+        try:
+            n_files, n_bytes = await git_server_dump.download_git_dir_via_plugin(
+                plugin, git_path, dest_git_dir, max_files=max_files,
+            )
+        except Exception as e:  # noqa: BLE001
+            return False, f"download do .git falhou: {str(e)[:300]}"
+
+        if n_files == 0:
+            return False, "nenhum arquivo baixado do diretório .git"
+
+        repo.clone_size_bytes = n_bytes
+
+        # Reconstrói a working tree a partir do .git baixado (reusa a lógica do dump web).
+        try:
+            ok_restore = await git_dumper._git_restore(clone_dir)
+        except Exception as e:  # noqa: BLE001
+            ok_restore = False
+            logger.warning(f"[server-git] erro no restore: {e}")
+
+        wt_files = git_dumper._worktree_file_count(clone_dir)
+        if wt_files == 0:
+            return False, (
+                "dump parcial: nenhum arquivo restaurado da working tree "
+                "(objetos/packs ausentes ou .git incompleto no servidor)"
+            )
+        if not ok_restore:
+            logger.warning(f"[server-git] checkout parcial em {clone_dir} (histórico ainda indexável)")
+        logger.info(f"[server-git] {repo.full_name}: {n_files} arquivo(s) .git, {wt_files} na working tree")
+        return True, None
 
     # ------------------------------------------------------------------
     # CI/CD: contexto da instância + coleta de SECRETS e PIPELINES

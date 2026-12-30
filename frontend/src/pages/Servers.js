@@ -653,7 +653,7 @@ const Servers = () => {
                             <Plug className="w-4 h-4" />
                             {instance.name}
                             <Badge variant="outline" className="text-xs ml-1">
-                              {instance.plugin_type === 'soap_api' ? 'SOAP' : t('pluginType.direct')}
+                              {instance.plugin_type === 'soap_api' ? 'SOAP' : instance.plugin_type === 's3' ? 'S3' : t('pluginType.direct')}
                             </Badge>
                           </div>
                         </SelectItem>

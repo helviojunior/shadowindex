@@ -70,7 +70,8 @@ import {
   Shield,
   Unplug,
   Star,
-  CheckCheck
+  CheckCheck,
+  GitBranch
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
@@ -3462,6 +3463,25 @@ const ServerBrowser = () => {
                 {t('contextMenu.reload')}
               </ContextMenuItem>
             )}
+            {/* Git Dump - apenas diretórios .git */}
+            {isDirectory && item.name === '.git' && (
+              <ContextMenuItem onClick={async () => {
+                const gitPath = item.fullPath || item.full_path || path;
+                try {
+                  const resp = await axios.post(`${API}/git/server-dump`, {
+                    server_id: parseInt(serverId),
+                    path: gitPath,
+                  });
+                  toast.success(resp.data.already ? t('contextMenu.gitDumpAlready') : t('contextMenu.gitDumpQueued'));
+                } catch (error) {
+                  const msg = error.response?.data?.detail || t('contextMenu.gitDumpError');
+                  toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+                }
+              }}>
+                <GitBranch className="w-4 h-4 mr-2" />
+                {t('contextMenu.gitDump')}
+              </ContextMenuItem>
+            )}
             {/* Enviar para fila - arquivos e diretórios */}
             <ContextMenuItem onClick={async () => {
               if (isFile) {
@@ -4963,6 +4983,25 @@ const ServerBrowser = () => {
                             toast.success(t('toast.reloaded', { name: item.name }));
                           }}>
                             {t('contextMenu.reload')}
+                          </ContextMenuItem>
+                        )}
+                        {/* Git Dump - apenas diretórios .git */}
+                        {isDir && item.name === '.git' && (
+                          <ContextMenuItem onClick={async () => {
+                            const gitPath = item.fullPath || item.full_path || itemPath;
+                            try {
+                              const resp = await axios.post(`${API}/git/server-dump`, {
+                                server_id: parseInt(serverId),
+                                path: gitPath,
+                              });
+                              toast.success(resp.data.already ? t('contextMenu.gitDumpAlready') : t('contextMenu.gitDumpQueued'));
+                            } catch (error) {
+                              const msg = error.response?.data?.detail || t('contextMenu.gitDumpError');
+                              toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+                            }
+                          }}>
+                            <GitBranch className="w-4 h-4 mr-2" />
+                            {t('contextMenu.gitDump')}
                           </ContextMenuItem>
                         )}
                         {/* Enviar para fila */}

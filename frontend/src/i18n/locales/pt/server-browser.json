@@ -57,7 +57,11 @@
     "copyLink": "Copiar link",
     "viewHexDump": "View as HexDump",
     "reload": "Recarregar",
-    "sendToQueue": "Enviar para fila"
+    "sendToQueue": "Enviar para fila",
+    "gitDump": "Git Dump",
+    "gitDumpQueued": "Dump do .git enfileirado",
+    "gitDumpAlready": "Este .git já foi enfileirado/baixado",
+    "gitDumpError": "Erro ao enfileirar o dump do .git"
   },
   "info": {
     "selectItem": "Selecione um item para ver detalhes",

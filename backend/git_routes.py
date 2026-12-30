@@ -1227,6 +1227,45 @@ async def clone_enqueue_url(req: CloneEnqueueUrlRequest, db=Depends(get_db)):
             "repo_guid": repo.guid, "mode": job.clone_mode}
 
 
+class ServerGitDumpRequest(BaseModel):
+    server_id: int
+    path: str  # caminho UNC do diretório .git (ex.: \\server\share\proj\.git)
+    force: bool = False
+
+
+@router.post("/server-dump")
+async def server_git_dump(req: ServerGitDumpRequest, db=Depends(get_db)):
+    """Enfileira o dump de um diretório .git localizado num servidor (SMB/S3/etc.):
+    baixa o .git inteiro pelo plugin do servidor e registra como repo git para ser
+    indexado. Usado pelo botão "Git Dump" da tela de browse de servidores."""
+    from database import Server
+    from git_server_dump import enqueue_server_git_dump, GIT_DIR_NAME
+
+    path = (req.path or "").strip()
+    if not path:
+        raise HTTPException(status_code=400, detail="Caminho do diretório .git é obrigatório")
+    # Valida que o alvo é realmente um diretório .git
+    norm = path.replace("\\", "/").rstrip("/")
+    if not norm.endswith("/" + GIT_DIR_NAME) and not norm.endswith(GIT_DIR_NAME):
+        raise HTTPException(status_code=400, detail="O caminho informado não é um diretório .git")
+
+    server = (await db.execute(
+        select(Server).where(Server.id == req.server_id)
+    )).scalar_one_or_none()
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor não encontrado")
+    if not server.plugin_instance_id:
+        raise HTTPException(status_code=400, detail="Servidor sem instância de plugin configurada")
+
+    repo, job = await enqueue_server_git_dump(db, server, path, force=req.force)
+    return {
+        "queued": job is not None,
+        "repo_guid": repo.guid,
+        "job_id": job.id if job else None,
+        "already": job is None,
+    }
+
+
 @router.post("/repos/{guid}/reindex")
 async def reindex_repo(guid: str, db=Depends(get_db)):
     """Reprocessa um repositório já clonado para (re)indexar o histórico de commits.

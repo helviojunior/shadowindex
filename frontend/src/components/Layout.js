@@ -126,6 +126,7 @@ const menuStructure = [
     children: [
       { id: 'soap-plugin', path: '/plugins/soap', label: 'SOAP API' },
       { id: 'direct-plugin', path: '/plugins/direct', label: 'Interação Direta' },
+      { id: 's3-plugin', path: '/plugins/s3', label: 'Amazon S3' },
     ]
   },
   { 

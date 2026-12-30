@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Trash2, Plus, ChevronUp, Pencil, X, Check, Hash, Ticket, KeyRound, CheckCircle, XCircle, Loader2, Key, Ghost, Fingerprint, Server, Clock, AlertTriangle } from 'lucide-react';
+import { Trash2, Plus, ChevronUp, Pencil, X, Check, Hash, Ticket, KeyRound, CheckCircle, XCircle, Loader2, Key, Ghost, Fingerprint, Server, Clock, AlertTriangle, Cloud, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -22,7 +22,8 @@ const CREDENTIAL_TYPES = {
   kerberos: { label: 'Kerberos (ccache)', icon: Fingerprint, color: 'text-rose-500' },
   token: { label: 'Token', icon: Ticket, color: 'text-green-500' },
   ssh_key: { label: 'Chave SSH', icon: KeyRound, color: 'text-purple-500' },
-  anonymous: { label: 'Anônima', icon: Ghost, color: 'text-amber-500' }
+  anonymous: { label: 'Anônima', icon: Ghost, color: 'text-amber-500' },
+  aws: { label: 'AWS (S3)', icon: Cloud, color: 'text-orange-500' }
 };
 
 const Credentials = () => {
@@ -42,10 +43,13 @@ const Credentials = () => {
     token_type: 'bearer',
     ssh_private_key: '',
     ssh_passphrase: '',
-    ssh_public_key: ''
+    ssh_public_key: '',
+    aws_access_key_id: '',
+    aws_secret_access_key: ''
   });
   const [ccacheFileName, setCcacheFileName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [verifyingAws, setVerifyingAws] = useState({});
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editData, setEditData] = useState({});
@@ -100,9 +104,41 @@ const Credentials = () => {
       token_type: 'bearer',
       ssh_private_key: '',
       ssh_passphrase: '',
-      ssh_public_key: ''
+      ssh_public_key: '',
+      aws_access_key_id: '',
+      aws_secret_access_key: ''
     });
     setCcacheFileName('');
+  };
+
+  // Verifica uma credencial AWS e coleta/armazena os dados da conta (offline).
+  const handleVerifyAws = async (id) => {
+    setVerifyingAws(prev => ({ ...prev, [id]: true }));
+    try {
+      const resp = await axios.post(`${API}/credentials/${id}/verify-aws`, {});
+      if (resp.data.verified) {
+        toast.success(t('aws.verifySuccess'));
+      } else {
+        toast.error(resp.data.verification_error || t('aws.verifyFailed'));
+      }
+      loadCredentials();
+    } catch (error) {
+      console.error('Error verifying AWS credential:', error);
+      const msg = error.response?.data?.detail || t('aws.verifyError');
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } finally {
+      setVerifyingAws(prev => ({ ...prev, [id]: false }));
+    }
+  };
+
+  // aws_account_info chega como string JSON; faz o parse com segurança.
+  const parseAwsInfo = (cred) => {
+    if (!cred?.aws_account_info) return null;
+    try {
+      return JSON.parse(cred.aws_account_info);
+    } catch {
+      return null;
+    }
   };
 
   // Lê um arquivo ccache e devolve o conteúdo em base64 (sem o prefixo data:)
@@ -380,6 +416,75 @@ const Credentials = () => {
           </div>
         </div>
       );
+    } else if (type === 'aws') {
+      const info = parseAwsInfo(cred);
+      return (
+        <div className="flex-1 space-y-3">
+          <div className="grid grid-cols-4 gap-4">
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">{t('common:fields.name')}</div>
+              <div className="font-medium">{cred.name || '-'}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">{t('aws.accessKey')}</div>
+              <div className="font-mono text-sm">{cred.aws_access_key_id || '-'}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">{t('aws.account')}</div>
+              <div className="font-mono text-sm">
+                {info?.account_id || (info?.account_aliases?.[0]) || '—'}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground mb-1">{t('common:fields.status')}</div>
+              {cred.verified ? (
+                <Badge variant="default" className="gap-1 bg-green-600">
+                  <CheckCircle className="w-3 h-3" />
+                  {t('display.verified')}
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="gap-1 text-muted-foreground">
+                  <XCircle className="w-3 h-3" />
+                  {t('display.notVerified')}
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          {info && (
+            <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Clock className="w-3 h-3" />
+                {t('aws.collectedAt', { when: info.collected_at ? new Date(info.collected_at).toLocaleString() : '—' })}
+              </div>
+              <div className="grid gap-x-6 gap-y-1 md:grid-cols-2 text-xs">
+                {info.account_id && <div><span className="text-muted-foreground">{t('aws.accountId')}: </span><span className="font-mono">{info.account_id}</span></div>}
+                {info.arn && <div className="truncate"><span className="text-muted-foreground">ARN: </span><span className="font-mono">{info.arn}</span></div>}
+                {info.account_aliases?.length > 0 && <div><span className="text-muted-foreground">{t('aws.aliases')}: </span><span className="font-mono">{info.account_aliases.join(', ')}</span></div>}
+                {info.iam_user?.user_name && <div><span className="text-muted-foreground">{t('aws.iamUser')}: </span><span className="font-mono">{info.iam_user.user_name}</span></div>}
+                {typeof info.bucket_count === 'number' && <div><span className="text-muted-foreground">{t('aws.buckets')}: </span><span className="font-mono">{info.bucket_count}</span></div>}
+                <div><span className="text-muted-foreground">{t('aws.endpoint')}: </span><span className="font-mono">{info.endpoint || 'AWS S3'}</span></div>
+              </div>
+              {info.buckets?.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {info.buckets.slice(0, 20).map((b) => (
+                    <Badge key={b.name} variant="outline" className="text-[10px] font-mono">{b.name}</Badge>
+                  ))}
+                  {info.buckets.length > 20 && (
+                    <Badge variant="secondary" className="text-[10px]">+{info.buckets.length - 20}</Badge>
+                  )}
+                </div>
+              )}
+              {info.errors && Object.keys(info.errors).length > 0 && (
+                <div className="flex items-start gap-2 text-xs text-amber-600 pt-1">
+                  <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
+                  <span className="break-all">{Object.entries(info.errors).map(([k, v]) => `${k}: ${v}`).join(' · ')}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      );
     } else if (type === 'ssh_key') {
       return (
         <div className="flex-1 grid grid-cols-4 gap-4">
@@ -449,7 +554,7 @@ const Credentials = () => {
           </CardHeader>
           <CardContent>
             <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className="grid w-full grid-cols-5 mb-6">
+              <TabsList className="grid w-full grid-cols-6 mb-6">
                 <TabsTrigger value="user_password" className="gap-2">
                   <Key className="w-4 h-4" />
                   {t('tabs.user_password')}
@@ -469,6 +574,10 @@ const Credentials = () => {
                 <TabsTrigger value="anonymous" className="gap-2">
                   <Ghost className="w-4 h-4" />
                   {t('tabs.anonymous')}
+                </TabsTrigger>
+                <TabsTrigger value="aws" className="gap-2">
+                  <Cloud className="w-4 h-4" />
+                  {t('tabs.aws')}
                 </TabsTrigger>
               </TabsList>
 
@@ -699,6 +808,43 @@ const Credentials = () => {
                   </div>
                 </TabsContent>
 
+                <TabsContent value="aws" className="space-y-4 mt-0">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="aws_access_key_id">{t('form.aws.accessKeyLabel')}</Label>
+                      <Input
+                        id="aws_access_key_id"
+                        data-testid="credential-aws-access-key-input"
+                        placeholder="AKIA..."
+                        value={formData.aws_access_key_id}
+                        onChange={(e) => setFormData({ ...formData, aws_access_key_id: e.target.value })}
+                        className="font-mono text-sm"
+                        required={activeTab === 'aws'}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="aws_secret_access_key" className="flex items-center gap-2">
+                        <Key className="w-4 h-4" />
+                        {t('form.aws.secretKeyLabel')}
+                      </Label>
+                      <Input
+                        id="aws_secret_access_key"
+                        data-testid="credential-aws-secret-key-input"
+                        type="password"
+                        placeholder="••••••••••••••••"
+                        value={formData.aws_secret_access_key}
+                        onChange={(e) => setFormData({ ...formData, aws_secret_access_key: e.target.value })}
+                        className="font-mono text-sm"
+                        required={activeTab === 'aws'}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 text-sm text-muted-foreground bg-muted/50 p-3 rounded-lg">
+                    <Cloud className="w-5 h-5 text-orange-500 shrink-0 mt-0.5" />
+                    <span>{t('form.aws.hint')}</span>
+                  </div>
+                </TabsContent>
+
                 <Button type="submit" disabled={loading} className="mt-4" data-testid="add-credential-btn">
                   {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Plus className="w-4 h-4 mr-2" />}
                   {t('form.submit')}
@@ -819,6 +965,23 @@ const Credentials = () => {
                                   className="col-span-2"
                                 />
                               )}
+                              {type === 'aws' && (
+                                <>
+                                  <Input
+                                    value={editData.aws_access_key_id || ''}
+                                    onChange={(e) => setEditData({ ...editData, aws_access_key_id: e.target.value })}
+                                    placeholder={t('form.aws.accessKeyLabel')}
+                                    className="font-mono text-sm"
+                                  />
+                                  <Input
+                                    type="password"
+                                    value={editData.aws_secret_access_key || ''}
+                                    onChange={(e) => setEditData({ ...editData, aws_secret_access_key: e.target.value })}
+                                    placeholder={t('form.aws.secretKeyLabel')}
+                                    className="font-mono text-sm"
+                                  />
+                                </>
+                              )}
                             </div>
                             <div className="flex gap-2">
                               <Button type="button" size="sm" onClick={() => saveEdit(cred.id)}>
@@ -832,7 +995,24 @@ const Credentials = () => {
                         ) : (
                           <>
                             {renderCredentialDisplay(cred)}
-                            <div className="flex gap-2">
+                            <div className="flex gap-2 self-start">
+                              {cred.credential_type === 'aws' && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleVerifyAws(cred.id)}
+                                  disabled={verifyingAws[cred.id]}
+                                  data-testid={`verify-aws-credential-${cred.id}`}
+                                  title={t('aws.verifyTitle')}
+                                >
+                                  {verifyingAws[cred.id] ? (
+                                    <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                                  ) : (
+                                    <RefreshCw className="w-4 h-4 mr-1" />
+                                  )}
+                                  {t('aws.verify')}
+                                </Button>
+                              )}
                               <Button
                                 variant="ghost"
                                 size="icon"

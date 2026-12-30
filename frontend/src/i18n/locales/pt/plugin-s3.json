@@ -1,0 +1,96 @@
+{
+  "header": {
+    "title": "Amazon S3 / Compatível",
+    "subtitle": "Conexão via API S3 (AWS, MinIO, Wasabi, etc.)",
+    "newInstance": "Nova Instância"
+  },
+  "tabs": {
+    "instances": "Instâncias",
+    "info": "Info"
+  },
+  "form": {
+    "title": "Nova Instância S3",
+    "description": "Configure uma instância de conexão S3 (AWS ou compatível)",
+    "nameLabel": "Nome da Instância",
+    "namePlaceholder": "Produção AWS, MinIO interno, etc.",
+    "credentialLabel": "Credencial (AWS)",
+    "selectCredential": "Selecione uma credencial AWS",
+    "noCredential": "Sem credencial",
+    "noAwsCredentials": "Nenhuma credencial AWS cadastrada. Crie uma na página de Credenciais.",
+    "endpointLabel": "Endpoint",
+    "endpointPlaceholder": "https://minio.exemplo.com:9000",
+    "endpointHelp": "Deixe vazio para a AWS S3. Informe para serviços compatíveis.",
+    "regionLabel": "Região",
+    "pathStyleLabel": "Path-style addressing",
+    "pathStyleHelp": "Necessário para a maioria dos serviços compatíveis",
+    "verifySslLabel": "Verificar TLS",
+    "verifySslHelp": "Validar o certificado do endpoint",
+    "proxyLabel": "Proxy",
+    "selectProxy": "Selecione um proxy",
+    "noProxy": "Sem proxy",
+    "descriptionPlaceholder": "Descrição opcional da instância",
+    "createInstance": "Criar Instância"
+  },
+  "empty": {
+    "title": "Nenhuma instância configurada",
+    "hint": "Clique em \"Nova Instância\" para criar"
+  },
+  "badges": {
+    "default": "Padrão",
+    "inactive": "Inativo"
+  },
+  "instance": {
+    "credential": "Credencial: {{name}}",
+    "noCredential": "Sem credencial",
+    "endpoint": "{{endpoint}} · {{region}}",
+    "pathStyle": "path-style",
+    "proxy": "Proxy: {{name}}",
+    "noProxy": "Sem proxy"
+  },
+  "health": {
+    "ok": "OK"
+  },
+  "titles": {
+    "checkHealth": "Verificar saúde",
+    "removeDefault": "Remover padrão",
+    "setDefault": "Definir como padrão",
+    "deactivate": "Desativar",
+    "activate": "Ativar"
+  },
+  "confirm": {
+    "delete": "Tem certeza que deseja excluir esta instância?"
+  },
+  "toast": {
+    "loadError": "Erro ao carregar dados",
+    "created": "Instância criada com sucesso",
+    "createError": "Erro ao criar instância",
+    "deleted": "Instância excluída com sucesso",
+    "deleteError": "Erro ao excluir instância",
+    "updated": "Instância atualizada com sucesso",
+    "updateError": "Erro ao atualizar instância",
+    "healthy": "Conexão S3 saudável",
+    "unhealthy": "Conexão S3 com problemas",
+    "healthCheckError": "Erro ao verificar saúde do plugin",
+    "verifyError": "Erro ao verificar",
+    "defaultRemoved": "Removido como padrão",
+    "defaultSet": "Definido como padrão",
+    "deactivated": "Instância desativada",
+    "activated": "Instância ativada",
+    "statusError": "Erro ao alterar status"
+  },
+  "info": {
+    "pluginInfo": "Informações do Plugin",
+    "version": "Versão",
+    "features": "Funcionalidades",
+    "featuresDesc": "Status das funcionalidades do plugin",
+    "implemented": "Implementado",
+    "feature1Name": "Listagem de Buckets",
+    "feature1Desc": "Listar buckets S3 (equivalente a compartilhamentos)",
+    "feature2Name": "Navegação de Prefixos",
+    "feature2Desc": "Navegar objetos e pastas (prefixos) dentro de um bucket",
+    "feature3Name": "Download de Objetos",
+    "feature3Desc": "Baixar objetos (inclusive em partes via Range)",
+    "feature4Name": "Verificação de Tamanho",
+    "feature4Desc": "Obter o tamanho dos objetos durante o crawling"
+  }
+}

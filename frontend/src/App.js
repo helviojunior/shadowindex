@@ -27,6 +27,7 @@ import ExternalCalls from "@/pages/ExternalCalls";
 import CriticalSearchSettings from "@/pages/CriticalSearchSettings";
 import PluginSoapConfig from "@/pages/PluginSoapConfig";
 import PluginDirectConfig from "@/pages/PluginDirectConfig";
+import PluginS3Config from "@/pages/PluginS3Config";
 import ScanPools from "@/pages/ScanPools";
 import ShareScan from "@/pages/ShareScan";
 import ShareScanJobs from "@/pages/ShareScanJobs";
@@ -107,6 +108,7 @@ function App() {
                     <Route path="/settings/scan-pools" element={<ScanPools />} />
                     <Route path="/plugins/soap" element={<PluginSoapConfig />} />
                     <Route path="/plugins/direct" element={<PluginDirectConfig />} />
+                    <Route path="/plugins/s3" element={<PluginS3Config />} />
                     <Route path="/beautify-test" element={<BeautifyTest />} />
                   </Routes>
                 </Layout>
