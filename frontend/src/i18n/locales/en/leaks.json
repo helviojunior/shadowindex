@@ -139,5 +139,19 @@
     "scopesHidden": "not exposed (fine-grained)",
     "rate": "Rate limit",
     "error": "Failed to test the token"
+  },
+  "gcpTest": {
+    "button": "Test access",
+    "valid": "Key VALID — access confirmed",
+    "invalid": "Invalid or revoked key",
+    "summary": "{{enabled}} API(s) enabled · {{reachable}} reachable",
+    "status": {
+      "enabled": "enabled",
+      "disabled": "not enabled",
+      "restricted": "restricted",
+      "invalid": "invalid",
+      "error": "error"
+    },
+    "error": "Failed to test the key"
   }
 }

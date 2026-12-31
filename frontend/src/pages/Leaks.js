@@ -112,6 +112,8 @@ const Leaks = () => {
   const [copied, setCopied] = useState(false);
   const [testingToken, setTestingToken] = useState(false);
   const [tokenTest, setTokenTest] = useState(null); // resultado do teste de acesso do PAT
+  const [testingGcp, setTestingGcp] = useState(false);
+  const [gcpTest, setGcpTest] = useState(null); // resultado do teste de acesso da GCP API key
 
   // State para GitLeaks Jobs
   const [gitleaksStatus, setGitleaksStatus] = useState({ available: false, version: null });
@@ -526,6 +528,27 @@ const Leaks = () => {
   const isGithubToken = (secret) =>
     typeof secret === 'string' && /^(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/.test(secret.trim());
 
+  // Detecta uma GCP API key (AIza... + 35 chars). Também aceita leaks cuja regra
+  // seja gcp-api-key, mesmo que o segredo venha truncado/recortado.
+  const isGcpApiKey = (secret) =>
+    typeof secret === 'string' && /^AIza[0-9A-Za-z_-]{35}$/.test(secret.trim());
+  const isGcpFinding = (finding) =>
+    isGcpApiKey(finding?.Secret) || (finding?.RuleID || '').toLowerCase().includes('gcp');
+
+  // Testa o acesso da GCP API key vazada contra APIs do Google (security testing).
+  const testGcpApiKey = async (secret) => {
+    setTestingGcp(true);
+    setGcpTest(null);
+    try {
+      const res = await axios.post(`${BACKEND_URL}/api/git/test-gcp-key`, { token: (secret || '').trim() });
+      setGcpTest(res.data);
+    } catch (e) {
+      setGcpTest({ valid: false, error: e.response?.data?.detail || t('gcpTest.error') });
+    } finally {
+      setTestingGcp(false);
+    }
+  };
+
   // Testa o acesso do PAT vazado contra a API do GitHub (security testing).
   const testGithubToken = async (secret) => {
     setTestingToken(true);
@@ -541,7 +564,10 @@ const Leaks = () => {
   };
 
   // Reseta o resultado do teste ao abrir/trocar/fechar o modal.
-  useEffect(() => { setTokenTest(null); setTestingToken(false); }, [selectedFinding]);
+  useEffect(() => {
+    setTokenTest(null); setTestingToken(false);
+    setGcpTest(null); setTestingGcp(false);
+  }, [selectedFinding]);
 
   // Lista de regras disponíveis (extraída dos findings carregados)
   const availableRules = useMemo(() => {
@@ -1593,6 +1619,71 @@ const Leaks = () => {
                               </div>
                               <div className="text-xs text-muted-foreground mt-1">
                                 {tokenTest.status ? `HTTP ${tokenTest.status} · ` : ''}{tokenTest.error || t('tokenTest.error')}
+                              </div>
+                            </div>
+                          )
+                        )}
+                      </>
+                    )}
+
+                    {/* Testar acesso: só para GCP API key (AIza… ou regra gcp-*) */}
+                    {isGcpFinding(selectedFinding) && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full mt-2 border-sky-500/40 text-sky-400 hover:text-sky-300"
+                          disabled={testingGcp}
+                          onClick={() => testGcpApiKey(selectedFinding.Secret)}
+                          data-testid="test-gcp-api-key"
+                        >
+                          {testingGcp ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
+                          {t('gcpTest.button')}
+                        </Button>
+
+                        {gcpTest && (
+                          gcpTest.valid ? (
+                            <div className="mt-2 rounded-md border border-green-500/40 bg-green-500/10 p-3 text-sm space-y-2">
+                              <div className="flex items-center gap-2 font-semibold text-green-400">
+                                <CheckCircle className="w-4 h-4" /> {t('gcpTest.valid')}
+                              </div>
+                              {gcpTest.enabled_count != null && (
+                                <div className="text-xs text-muted-foreground">
+                                  {t('gcpTest.summary', {
+                                    enabled: gcpTest.enabled_count,
+                                    reachable: gcpTest.reachable_count,
+                                  })}
+                                </div>
+                              )}
+                              {Array.isArray(gcpTest.services) && gcpTest.services.length > 0 && (
+                                <ul className="space-y-1">
+                                  {gcpTest.services.map((svc, idx) => (
+                                    <li key={idx} className="flex items-center justify-between gap-2 text-xs">
+                                      <span className="font-mono text-foreground truncate">{svc.name}</span>
+                                      <Badge
+                                        variant="secondary"
+                                        className={
+                                          svc.status === 'enabled' ? 'bg-green-500/15 text-green-400 border-green-500/30'
+                                          : svc.status === 'disabled' ? 'bg-muted text-muted-foreground'
+                                          : svc.status === 'restricted' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                                          : svc.status === 'invalid' ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                                          : 'bg-muted text-muted-foreground'
+                                        }
+                                      >
+                                        {t(`gcpTest.status.${svc.status}`)}
+                                      </Badge>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="mt-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
+                              <div className="flex items-center gap-2 font-semibold text-red-400">
+                                <ShieldOff className="w-4 h-4" /> {t('gcpTest.invalid')}
+                              </div>
+                              <div className="text-xs text-muted-foreground mt-1">
+                                {gcpTest.error || t('gcpTest.error')}
                               </div>
                             </div>
                           )

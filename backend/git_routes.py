@@ -7,6 +7,7 @@ GIT module API - /api/git
 - Clone job queue management
 """
 import os
+import json
 import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
@@ -1780,6 +1781,120 @@ async def test_github_token(req: _TokenTestRequest):
     except Exception:  # noqa: BLE001
         msg = None
     return {"valid": False, "status": resp.status_code, "error": msg or f"HTTP {resp.status_code}"}
+
+
+# Endpoints Google que aceitam API key via ?key= e devolvem o envelope de erro
+# padrão ({"error":{"status":...,"errors":[{"reason":...}]}}) ou, no caso do Maps,
+# HTTP 200 + campo "status"/"error_message". Usados para classificar uma GCP API
+# key vazada (AIza...): inválida/revogada x válida (API habilitada, desabilitada
+# ou com restrição de referrer/IP). Chamadas GET auditadas via ExternalClient.
+_GCP_KEY_PROBES = [
+    ("Generative Language (Gemini)", "https://generativelanguage.googleapis.com/v1beta/models"),
+    ("Cloud Translation", "https://translation.googleapis.com/language/translate/v2/languages"),
+    ("Custom Search", "https://www.googleapis.com/customsearch/v1"),
+    ("Books", "https://www.googleapis.com/books/v1/volumes?q=test"),
+    ("Maps Geocoding", "https://maps.googleapis.com/maps/api/geocode/json?address=test"),
+    ("Safe Browsing", "https://safebrowsing.googleapis.com/v4/threatLists"),
+]
+
+
+def _classify_gcp_probe(resp) -> dict:
+    """Classifica a resposta de um probe de GCP API key em:
+    enabled (chave aceita, API habilitada), disabled (chave válida, API não
+    habilitada no projeto), restricted (chave válida, mas bloqueada por restrição
+    de referrer/IP/app ou sem permissão), invalid (chave inválida/revogada) ou
+    error (falha de rede/parse)."""
+    status_code = resp.status_code
+    try:
+        data = resp.json()
+    except Exception:  # noqa: BLE001
+        data = None
+    blob = (json.dumps(data) if isinstance(data, (dict, list)) else (resp.text or ""))[:2000].lower()
+
+    # Mensagem curta p/ exibição.
+    detail = None
+    if isinstance(data, dict):
+        err = data.get("error")
+        if isinstance(err, dict):
+            detail = err.get("message")
+        detail = detail or data.get("error_message") or data.get("status")
+
+    def result(status):
+        return {"status": status, "detail": (detail or "")[:200], "http": status_code}
+
+    # Chave inválida/revogada: todos os endpoints respondem o mesmo.
+    if "api_key_invalid" in blob or "api key not valid" in blob or "the provided api key is invalid" in blob:
+        return result("invalid")
+    # Restrições (chave VÁLIDA, mas bloqueada): referrer/IP/app ou sem permissão.
+    if any(k in blob for k in (
+        "api_key_http_referrer_blocked", "api_key_ip_address_blocked",
+        "api_key_android_app_blocked", "api_key_ios_app_blocked",
+        "api_key_service_blocked", "requests from referer", "are blocked",
+        "not authorized to use this api",
+    )):
+        return result("restricted")
+    # API não habilitada no projeto (chave VÁLIDA).
+    if any(k in blob for k in (
+        "service_disabled", "has not been used in project", "accessnotconfigured",
+        "it is disabled", "api is not enabled",
+    )):
+        return result("disabled")
+    # Maps: HTTP 200 com status textual.
+    maps_status = data.get("status") if isinstance(data, dict) else None
+    if maps_status in ("OK", "ZERO_RESULTS"):
+        return result("enabled")
+    if maps_status == "REQUEST_DENIED":
+        return result("restricted")
+    # OK / parâmetro faltando (INVALID_ARGUMENT, required parameter) => chave aceita.
+    if status_code == 200 or "required parameter" in blob or "invalid_argument" in blob or "missing" in blob:
+        return result("enabled")
+    if status_code == 403 or "permission_denied" in blob:
+        return result("restricted")
+    return result("error")
+
+
+@router.post("/test-gcp-key")
+async def test_gcp_api_key(req: _TokenTestRequest):
+    """Testa o acesso de uma GCP API key vazada (security testing: confirma se a
+    chave ainda é válida e contra quais APIs do Google ela responde). Sonda uma
+    lista curada de endpoints Google via ExternalClient (auditado; a chave vai em
+    texto claro no log — mask=False, igual ao teste de PAT). Não persiste a chave."""
+    key = (req.token or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="Chave vazia")
+    import external_http
+    import asyncio
+
+    async def probe(client, name, url):
+        sep = "&" if "?" in url else "?"
+        try:
+            resp = await client.get(f"{url}{sep}key={key}", mask=False)
+        except Exception as e:  # noqa: BLE001
+            return {"name": name, "status": "error", "detail": str(e)[:200], "http": None}
+        out = _classify_gcp_probe(resp)
+        out["name"] = name
+        return out
+
+    try:
+        async with external_http.ExternalClient("gcp", verify=False, context="gcp-key-test") as client:
+            services = await asyncio.gather(*[probe(client, n, u) for n, u in _GCP_KEY_PROBES])
+    except Exception as e:  # noqa: BLE001
+        return {"valid": False, "error": str(e)[:200]}
+
+    services = list(services)
+    # A chave é VÁLIDA se qualquer endpoint a aceitou (não respondeu "invalid").
+    reachable = [s for s in services if s["status"] in ("enabled", "disabled", "restricted")]
+    enabled = [s for s in services if s["status"] == "enabled"]
+    valid = len(reachable) > 0
+    # Se nenhum endpoint foi conclusivo (só erros de rede), reporta erro.
+    if not valid and all(s["status"] == "error" for s in services):
+        return {"valid": False, "error": "Nenhum endpoint do Google respondeu (rede/proxy?)"}
+    return {
+        "valid": valid,
+        "services": services,
+        "enabled_count": len(enabled),
+        "reachable_count": len(reachable),
+    }
 
 
 # --------------------------------------------------------------------------

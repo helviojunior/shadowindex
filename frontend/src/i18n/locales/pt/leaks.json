@@ -139,5 +139,19 @@
     "scopesHidden": "não expostos (fine-grained)",
     "rate": "Rate limit",
     "error": "Falha ao testar o token"
+  },
+  "gcpTest": {
+    "button": "Testar acesso",
+    "valid": "Chave VÁLIDA — acesso confirmado",
+    "invalid": "Chave inválida ou revogada",
+    "summary": "{{enabled}} API(s) habilitada(s) · {{reachable}} alcançável(is)",
+    "status": {
+      "enabled": "habilitada",
+      "disabled": "não habilitada",
+      "restricted": "restrita",
+      "invalid": "inválida",
+      "error": "erro"
+    },
+    "error": "Falha ao testar a chave"
   }
 }
